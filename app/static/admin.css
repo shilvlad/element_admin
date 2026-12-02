@@ -102,3 +102,14 @@ body.admin-layout { background: #f4f6fa; color: var(--ink); font-family: system-
  .admin-layout .request-actions form { margin-bottom: 16px; }
  .admin-layout .request-actions button { width: 100%; }
 }
+
+/* Host dashboards */
+.metrics-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
+.metrics-card { padding:20px; border:1px solid #dce3eb; border-radius:14px; background:#fff; min-width:0; margin-bottom:16px; }
+.metrics-card h2,.metrics-card h3 { margin-top:0; font-size:1.1rem; }
+.metrics-card strong { font-size:1.8rem; color:#234c78; }
+.metrics-chart { width:100%; height:110px; color:#4278a8; margin-top:12px; }
+.metrics-card meter { width:100%; height:18px; }
+.metrics-periods summary { cursor:pointer; padding:14px 0; font-weight:600; min-height:44px; }
+.metrics-table { overflow-x:auto; }
+.metrics-table td:first-child { overflow-wrap:anywhere; }
