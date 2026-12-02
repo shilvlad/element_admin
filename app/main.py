@@ -1,3 +1,4 @@
+from .host_metrics import load_metrics
 from .build import build_info
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
@@ -336,130 +337,35 @@ def password_result(request, matrix, user_id, password, message):
         except Exception:
             message += " Письмо не отправлено. Передайте пароль пользователю вручную."
     else:
-        message += " Email недоступен. Передайте пароль пользователю вручную." if profile_failed else " Email не указан. Передайте пароль пользователю вручную."
-    if address:
-        with SessionLocal() as db:
-            audit(db, actor(request), "PASSWORD_EMAIL_SENT" if delivered else "PASSWORD_EMAIL_ERROR", user_id, client_ip(request))
-            db.commit()
-    return templates.TemplateResponse("result.html", {"request": request, "message": message,
-        "secret": None if delivered else password}, headers={"Cache-Control": "no-store"})
+        message += " Email недоступен. Передайте пароль пользователю вручную." if profile_failed else…4099 tokens truncated… var(--line); padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+ .admin-layout .mobile-nav > a, .admin-layout .mobile-nav summary { min-height: 48px; padding: 14px 3px; font-size: 12px; text-align: center; color: #526178; text-decoration: none; border-radius: 8px; }
+ .admin-layout .mobile-nav a[aria-current='page'] { color: #244fae; }
+ .admin-layout .more-menu > div { position: absolute; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); width: 240px; max-height: 70vh; overflow-y: auto; background: #fff; padding: 12px; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 40px #263e6026; }
+ .admin-layout .more-menu > div a { display: block; padding: 12px; min-height: 48px; color: #526178; text-decoration: none; }
+ .admin-layout .more-menu form button { width: 100%; }
+ .admin-layout input, .admin-layout select, .admin-layout textarea { font-size: 16px; }
+ .admin-layout .search { flex-direction: column; align-items: stretch; }
+ .admin-layout .search input, .admin-layout .search select, .admin-layout .search button { max-width: none; width: 100%; }
+ .admin-layout .user-row { flex-direction: column; align-items: stretch; gap: 14px; }
+ .admin-layout .user-actions { max-width: none; width: 100%; }
+ .admin-layout .user-actions details { width: 100%; }
+ .admin-layout .action-menu { padding: 10px 0 0; }
+ .admin-layout .overview-grid { gap: 10px; }
+ .admin-layout .metric { padding: 16px 12px; }
+ .admin-layout .metric strong { font-size: 27px; }
+ .admin-layout .metric span { font-size: 12px; }
+ .admin-layout .request-actions { display: block; }
+ .admin-layout .request-actions form { margin-bottom: 16px; }
+ .admin-layout .request-actions button { width: 100%; }
+}
 
-
-@app.post("/users/{user_id:path}/reset_password", include_in_schema=False)
-@app.post("/users/{user_id:path}/password")
-def reset_password(request: Request, user_id: str, confirmed: bool = Form(False)):
-    if not admin_required(request): return login_redirect()
-    if not confirmed:
-        return confirm_action(request, user_id, "Сбросить пароль",
-            "Старый пароль перестанет работать, активные сеансы будут завершены. Новый пароль будет отправлен на email профиля либо показан для ручной передачи.")
-    password = generate_password()
-    try:
-        matrix = MatrixClient()
-        matrix.reset_password(user_id, password)
-    except MatrixError as exc:
-        message = {
-            403: "Synapse отказал в доступе. Проверьте права административного токена.",
-            404: "Учётная запись не найдена либо API сброса пароля недоступен.",
-            400: "Synapse отклонил сброс пароля. Проверьте настройки локальной авторизации и требования к паролю.",
-        }.get(exc.status_code, "Не удалось подтвердить сброс пароля в Synapse. Обновите список пользователей и повторите попытку.")
-        return templates.TemplateResponse("result.html", {"request": request, "message": message},
-                                          status_code=502, headers={"Cache-Control": "no-store"})
-    with SessionLocal() as db:
-        audit(db, actor(request), "RESET_PASSWORD", user_id, client_ip(request))
-        db.commit()
-    return password_result(request, matrix, user_id, password, f"Пароль сброшен для {user_id}.")
-
-@app.post("/users/{user_id:path}/deactivate")
-def deactivate(request: Request, user_id: str, confirmed: bool = Form(False)):
-    if not admin_required(request): return login_redirect()
-    if not confirmed:
-        return confirm_action(request, user_id, "Деактивировать пользователя",
-            "Пользователь потеряет доступ к аккаунту. Это действие не является удалением всех его данных.")
-    try: MatrixClient().update_user(user_id,deactivated=True); msg="деактивирован"; action="DEACTIVATE"
-    except Exception as e: return templates.TemplateResponse("result.html", {"request":request,"message":str(e)},status_code=502)
-    with SessionLocal() as db: audit(db,actor(request),action,user_id,client_ip(request)); db.commit()
-    return RedirectResponse("/users",303)
-
-@app.post("/users/{user_id:path}/activate")
-def activate(request: Request,user_id:str):
-    if not admin_required(request): return login_redirect()
-    password = generate_password()
-    try:
-        matrix = MatrixClient()
-        matrix.update_user(user_id, deactivated=False, password=password)
-        action="ACTIVATE"
-    except MatrixError: return templates.TemplateResponse("result.html", {"request": request, "message": "Не удалось активировать учётную запись. Проверьте её статус в Synapse перед повтором."}, status_code=502)
-    with SessionLocal() as db: audit(db,actor(request),action,user_id,client_ip(request)); db.commit()
-    return password_result(request, matrix, user_id, password, f"Учётная запись {user_id} активирована.")
-
-@app.get("/audit")
-def audit_page(request: Request):
-    if not admin_required(request): return login_redirect()
-    with SessionLocal() as db: rows=db.scalars(select(AuditLog).order_by(desc(AuditLog.ts)).limit(500)).all()
-    return templates.TemplateResponse("audit.html", {"request":request,"rows":rows})
-
-@app.get("/health")
-def health(): return {"status":"ok","service":"synapse-user-manager"}
-
-@app.get("/diagnostics")
-def diagnostics(request: Request):
-    if not admin_required(request): return login_redirect()
-    if not settings.enable_diagnostics: return HTMLResponse("disabled", status_code=404)
-    checks=[]
-    try:
-        MatrixClient().health()
-        checks.append(("Synapse client API / TLS", True, "OK"))
-    except Exception as e:
-        checks.append(("Synapse client API / TLS", False, str(e)[:500]))
-    try:
-        MatrixClient().admin_health()
-        checks.append(("Synapse Admin API + token", True, "OK"))
-    except Exception as e:
-        checks.append(("Synapse Admin API + token", False, str(e)[:500]))
-    try:
-        with SessionLocal() as db:
-            db.execute(select(AuditLog).limit(1)).all()
-        checks.append(("Database", True, "OK"))
-    except Exception as e:
-        checks.append(("Database", False, str(e)[:500]))
-    return templates.TemplateResponse("diagnostics.html", {"request": request, "checks": checks})
-
-
-@app.get("/about")
-def about(request: Request):
-    if not admin_required(request): return login_redirect()
-    return templates.TemplateResponse("about.html", {"request": request, "build": build_info()})
-
-
-@app.post("/users/{user_id:path}/invite-global")
-def invite_global(request: Request, user_id: str):
-    if not admin_required(request): return login_redirect()
-    matrix = MatrixClient()
-    code = 200
-    action = "INVITE_GLOBAL"
-    try:
-        user = matrix.get_user(user_id)
-        if user.get("deactivated"):
-            return templates.TemplateResponse("result.html", {"request": request,
-                "message": "Сначала активируйте учётную запись."}, status_code=400)
-        rooms = matrix.user_rooms(user_id).get("joined_rooms", [])
-        if settings.global_room_id in rooms:
-            message = f"{user_id} уже состоит в Global."
-            action = "INVITE_GLOBAL_SKIPPED"
-        else:
-            matrix.invite_to_room(settings.global_room_id, user_id, actor(request))
-            message = f"Приглашение в Global отправлено для {user_id}. Пользователю нужно принять его в Element."
-    except MatrixError:
-        code = 502
-        action = "INVITE_GLOBAL_ERROR"
-        message = "Не удалось отправить приглашение в Global. Проверьте доступность Synapse и права отправителя."
-    with SessionLocal() as db:
-        audit(db, actor(request), action, user_id, client_ip(request))
-        db.commit()
-    return templates.TemplateResponse("result.html", {"request": request, "message": message}, status_code=code)
-
-
-def confirm_action(request, target, title, consequence, fields=None, cancel_url="/users"):
-    return templates.TemplateResponse("confirm.html", {"request": request, "target": target,
-        "title": title, "consequence": consequence, "fields": fields or {}, "cancel_url": cancel_url},
-        headers={"Cache-Control": "no-store"})
+/* Host dashboards */
+.metrics-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
+.metrics-card { padding:20px; border:1px solid #dce3eb; border-radius:14px; background:#fff; min-width:0; margin-bottom:16px; }
+.metrics-card h2,.metrics-card h3 { margin-top:0; font-size:1.1rem; }
+.metrics-card strong { font-size:1.8rem; color:#234c78; }
+.metrics-chart { width:100%; height:110px; color:#4278a8; margin-top:12px; }
+.metrics-card meter { width:100%; height:18px; }
+.metrics-periods summary { cursor:pointer; padding:14px 0; font-weight:600; min-height:44px; }
+.metrics-table { overflow-x:auto; }
+.metrics-table td:first-child { overflow-wrap:anywhere; }
