@@ -79,7 +79,8 @@ docker compose up -d --build
 
 ## Автоматическая установка
 
-Deploy запускает `sudo -n python3 scripts/install_metrics.py` перед пересозданием
+При доступном sudo без пароля Deploy запускает
+`sudo -n python3 scripts/install_metrics.py` перед пересозданием
 контейнера. Нужен root или sudo без пароля у пользователя деплоя. Скрипт определяет
 User, PID и --config-path работающего matrix-synapse.service; читает YAML через
 интерпретатор Synapse, не выводя конфигурацию или секреты. При неизвестной
@@ -87,3 +88,16 @@ User, PID и --config-path работающего matrix-synapse.service; чит
 .env.before-metrics перед первым изменением .env, проверяет чтение SQLite и
 экспорт в контейнере. Synapse не перезапускается. Для отключения:
 `sudo systemctl disable --now element-admin-metrics.timer`.
+
+Если у деплой-пользователя нет sudo без пароля, обычный деплой продолжается.
+Установите сборщик один раз из root-сессии:
+
+```sh
+cd /opt/element_admin
+python3 scripts/install_metrics.py
+docker compose up -d --wait
+```
+
+Настраивать NOPASSWD для всего Python не требуется. После установки обновления
+панели продолжат использовать существующий экспорт. При изменении сборщика
+обновите его повторным запуском установщика от root.
