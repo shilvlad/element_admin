@@ -14,7 +14,14 @@ def source(tmp_path):
     return path
 
 
-def test_read_only_wal_incremental_and_periods(tmp_path):
+def test_read_only_wal_incremental_and_periods(tmp_path, monkeypatch):
+    original_read = Path.read_text
+    samples = iter(['cpu 100 0 0 100 0 0 0 0', 'cpu 150 0 0 150 0 0 0 0'])
+    def read_text(path, *args, **kwargs):
+        if str(path) == '/proc/stat':
+            return next(samples)
+        return original_read(path, *args, **kwargs)
+    monkeypatch.setattr(Path, 'read_text', read_text)
     path = source(tmp_path)
     now = 1800000000
     with sqlite3.connect(path) as db:
