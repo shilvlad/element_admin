@@ -192,3 +192,17 @@ def test_failed_host_health_keeps_backup_and_requires_manual_recovery(tmp_path,m
     assert json.loads((backup/'manifest.json').read_text())['previous_override']=='[Service]\nOld=yes\n'
     assert calls[-1]==['systemctl','stop','matrix-synapse.service']
     assert config['python']=='/old-python'
+
+
+def test_manual_status_refresh_invalidates_release_cache_and_is_limited(client,monkeypatch):
+    from unittest.mock import Mock
+    from app import updates,status_checks
+    login(client,monkeypatch)
+    assert client.post('/updates/refresh',follow_redirects=False).status_code==303
+    assert client.post('/updates/refresh',follow_redirects=False).status_code==429
+    matrix=Mock();matrix.list_users.return_value={'users':[]}
+    monkeypatch.setattr('app.main.MatrixClient',lambda:matrix)
+    updates._cache['expires']=99999999999
+    assert status_checks.refresh_snapshot(force=True)
+    assert updates._cache['expires']==0
+    assert status_checks.load_snapshot()['available']

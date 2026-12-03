@@ -55,9 +55,11 @@ def main():
     matrix=httpx.Client(base_url=local_url('TEST_MATRIX_URL'),timeout=20,headers={'Authorization':'Bearer '+os.environ['TEST_MATRIX_ADMIN_TOKEN']})
     mail=httpx.Client(base_url=local_url('TEST_MAILPIT_URL'),timeout=10)
     rid=None
+    validated=False
     try:
         who=require(matrix.get('/_matrix/client/v3/account/whoami'),200).json()['user_id']
         if not who.endswith(':'+server): raise ValueError('Test token/server_name mismatch')
+        validated=True
         require(matrix.get('/_synapse/admin/v2/users/'+quote(uid,safe='')),404)
         public_csrf=csrf(panel,'/request')
         created=require(panel.post('/request',data=dict(username=username,requester=email,displayname='Acceptance',password=password,password_confirm=password,csrf_token=public_csrf)),200)
@@ -95,11 +97,19 @@ def main():
         report['checks'].append(dict(name='acceptance',status='FAIL',error=type(exc).__name__))
     finally:
         # Never delete arbitrary users, only the synthetic account created above.
-        if uid.startswith('@acceptance_') and uid.endswith(':'+server):
+        if validated and uid.startswith('@acceptance_') and uid.endswith(':'+server):
             try:
                 response=matrix.post('/_synapse/admin/v1/deactivate/'+quote(uid,safe=''),json={'erase':False})
                 report['cleanup']='deactivated' if response.status_code==200 else 'needs_review'
             except Exception: report['cleanup']='needs_review'
+        if validated and rid and any(c['status']=='FAIL' for c in report['checks']):
+            try:
+                token=csrf(panel,'/login')
+                require(panel.post('/login',data=dict(username=os.environ['TEST_PANEL_ADMIN'],password=os.environ['TEST_PANEL_PASSWORD'],csrf_token=token)),303)
+                token=csrf(panel,'/requests')
+                require(panel.post(f'/requests/{rid}/reject',data=dict(reason='Acceptance cleanup',csrf_token=token)),303)
+                report['request_cleanup']='rejected_if_pending'
+            except Exception: report['request_cleanup']='needs_review'
         panel.close();matrix.close();mail.close()
         output=Path(os.environ.get('TEST_REPORT','acceptance-results.json'))
         output.write_text(json.dumps(report,ensure_ascii=False,indent=2));output.chmod(0o600)
