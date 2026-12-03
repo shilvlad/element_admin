@@ -1,1 +1,24 @@
-{% extends 'base.html' %}{% block content %}<h1>Состояние системы</h1>{% for name,ok,detail in checks %}<article class="check {{ 'ok' if ok else 'bad' }}"><b>{{'OK' if ok else 'ERROR'}}</b> — {{name}} — {{detail}}</article>{% endfor %}{% endblock %}
+{% extends 'base.html' %}
+{% macro graph(data, label) %}<svg class="metrics-chart" viewBox="0 0 600 110" role="img" aria-label="{{ label }}. Максимум {{ data.maximum }}"><title>{{ label }}. Максимум {{ data.maximum }}</title>{% for points in data.paths %}<polyline points="{{ points }}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>{% endfor %}</svg>{% endmacro %}
+{% block content %}
+<h1>Состояние системы</h1>
+{% if metrics %}
+<p>Данные виртуальной машины · {{ metrics.updated }} · история за 24 часа</p>
+<div class="metrics-grid">
+<article class="metrics-card"><h2>CPU</h2><strong>{{ metrics.sample.cpu if metrics.sample.cpu is not none else 'Первый замер' }}{% if metrics.sample.cpu is not none %}%{% endif %}</strong>{{ graph(metrics.cpu_chart, 'Загрузка CPU, %') }}</article>
+<article class="metrics-card"><h2>Память</h2><strong>{{ metrics.memory_percent }}%</strong><p>{{ metrics.memory_label }}</p>{{ graph(metrics.memory_chart, 'Использование памяти, %') }}</article>
+{% for disk in metrics.sample.disks %}<article class="metrics-card"><h2>Диск {{ disk.name }}</h2><strong>{{ disk.percent }}%</strong><p>{{ disk.label }}</p><meter min="0" max="100" value="{{ disk.percent }}">{{ disk.percent }}%</meter>{{ graph(disk.chart, "Использование диска, %") }}</article>{% endfor %}
+<article class="metrics-card"><h2>База Synapse</h2><strong>{{ metrics.database_label }}</strong><p>SQLite и WAL на диске</p></article>
+</div>
+<h2>События сообщений по пользователям</h2>
+<p>Локальные пользователи · m.room.message и m.room.encrypted. Зашифрованные события могут включать правки и другие действия. Содержимое сообщений не читается. Даты — UTC, по времени события.</p>
+{% if metrics.messages.error %}<p role="alert">{{ metrics.messages.error }} Статистика временно недоступна.</p>
+{% elif metrics.messages.catching_up %}<p role="status">Идёт первоначальный сбор истории. Показаны частичные данные.</p>{% endif %}
+{% if not metrics.messages.error %}
+<article class="metrics-card"><h3>Динамика за 30 дней</h3>{{ graph(metrics.trend_chart, 'События в день, последние 30 дней') }}</article>
+<div class="metrics-periods">{% for days, title in [('1','24 часа'),('7','7 дней'),('30','30 дней')] %}<details {% if days == '1' %}open{% endif %}><summary>{{ title }}</summary><div class="metrics-table"><table><thead><tr><th>Пользователь</th><th>События</th></tr></thead><tbody>{% for row in metrics.messages.users[days] %}<tr><td>{{ row.user }}</td><td>{{ row.count }}</td></tr>{% else %}<tr><td colspan="2">Нет данных за период</td></tr>{% endfor %}</tbody></table></div></details>{% endfor %}</div>
+{% endif %}
+{% else %}<p role="status">Метрики сервера ещё не подключены или данные устарели. Настройте сборщик по инструкции docs/host-metrics.md. После подключения обновите страницу.</p>{% endif %}
+<h2>Проверки сервисов</h2>
+{% for name,ok,detail in checks %}<article class="check {{ 'ok' if ok else 'bad' }}"><b>{{'OK' if ok else 'ERROR'}}</b> — {{name}} — {{detail}}</article>{% endfor %}
+{% endblock %}

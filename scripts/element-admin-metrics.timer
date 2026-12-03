@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect Element admin host metrics every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=60s
+Unit=element-admin-metrics.service
+
+[Install]
+WantedBy=timers.target

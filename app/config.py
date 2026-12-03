@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     admin_email: str
     admin_username: str
     admin_password_hash: str
+    host_metrics_file: str = "/app/host-metrics/dashboard.json"
     enable_diagnostics: bool = True
     login_attempts: int = Field(default=10, ge=1)
     registration_attempts: int = Field(default=5, ge=1)

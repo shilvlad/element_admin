@@ -1,3 +1,4 @@
+from .host_metrics import load_metrics
 from .build import build_info
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
@@ -422,7 +423,7 @@ def diagnostics(request: Request):
         checks.append(("Database", True, "OK"))
     except Exception as e:
         checks.append(("Database", False, str(e)[:500]))
-    return templates.TemplateResponse("diagnostics.html", {"request": request, "checks": checks})
+    return templates.TemplateResponse("diagnostics.html", {"request": request, "checks": checks, "metrics": load_metrics(settings.host_metrics_file)})
 
 
 @app.get("/about")
