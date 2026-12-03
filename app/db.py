@@ -74,7 +74,41 @@ class NotificationRoom(Base):
     recipient: Mapped[str] = mapped_column(String(255), primary_key=True)
     room_id: Mapped[str] = mapped_column(String(255))
 
-def init_db(): Base.metadata.create_all(bind=engine)
+def init_db():
+    from .migrations import migrate
+    migrate(engine, Base.metadata)
 
 def audit(db, actor, action, target, ip="-", details=""):
     db.add(AuditLog(actor=actor, action=action, target=target, ip=ip, details=details))
+
+
+class PanelAdmin(Base):
+    __tablename__ = 'panel_admins'
+    username: Mapped[str] = mapped_column(String(100), primary_key=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(32))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    session_version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class PasswordLink(Base):
+    __tablename__ = 'password_links'
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    expires_at: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(20), default='PENDING')
+
+
+class Delivery(Base):
+    __tablename__ = 'deliveries'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(255), unique=True)
+    channel: Mapped[str] = mapped_column(String(30))
+    recipient: Mapped[str] = mapped_column(String(255))
+    payload_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default='PENDING', index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[int] = mapped_column(Integer)
+    error: Mapped[str] = mapped_column(String(255), default='')

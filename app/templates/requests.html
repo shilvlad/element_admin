@@ -13,14 +13,14 @@
     <p class="error">{{r.error_message}}</p>
     {% endif %}
 
-    <div class="request-actions">
+    {% if can(request,'requests') %}<div class="request-actions">
     {% if r.status in ['PENDING','ERROR'] and r.password_enc %}
     <form method="post" action="/requests/{{r.id}}/approve">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
-        <label>
+        {% if can(request,'admin') %}<label>
             <input type="checkbox" name="is_admin" value="true">
             Администратор сервера Matrix
-        </label>
+        </label>{% endif %}
         <button>Одобрить</button>
     </form>
     {% endif %}
@@ -45,7 +45,7 @@
         <button>Сверить с Synapse</button>
     </form>
     {% endif %}
-</div>
+</div>{% endif %}
 </article>
 {% else %}
 <p>Заявок нет.</p>

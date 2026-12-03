@@ -62,7 +62,9 @@ async def expiry_loop():
     while True:
         await asyncio.sleep(60)
         try:
-            await asyncio.to_thread(expire_requests)
+            from .main import app
+            async with app.state.mutation_lock:
+                await asyncio.to_thread(expire_requests)
         except Exception:
             logging.getLogger(__name__).warning('Не удалось проверить срок действия заявок')
 

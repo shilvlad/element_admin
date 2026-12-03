@@ -17,11 +17,9 @@ class MatrixClient:
         try:
             r = httpx.request(method, self.base + path, headers=self.headers, timeout=self.timeout, **kwargs)
         except httpx.HTTPError as e:
-            raise MatrixError(f"connection error: {e}") from e
+            raise MatrixError("Matrix connection failed") from None
         if r.status_code >= 400:
-            try: body = r.json()
-            except Exception: body = r.text[:500]
-            raise MatrixError(f"HTTP {r.status_code}: {body}", r.status_code)
+            raise MatrixError(f"Matrix HTTP {r.status_code}", r.status_code)
         return r
 
     def server_version(self):
@@ -105,11 +103,9 @@ class MatrixClient:
         try:
             r = httpx.post(url, headers=self.headers, json=body, timeout=self.timeout)
         except httpx.HTTPError as e:
-            raise MatrixError(f"invite connection error: {e}") from e
+            raise MatrixError("Matrix invite connection failed") from None
         if r.status_code >= 400:
-            try: detail = r.json()
-            except Exception: detail = r.text[:500]
-            raise MatrixError(f"invite HTTP {r.status_code}: {detail}")
+            raise MatrixError(f"Matrix invite HTTP {r.status_code}",r.status_code)
 
     def room_health(self):
         # Admin API does not expose a generic "room exists" check with this token.

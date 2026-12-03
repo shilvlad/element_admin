@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block content %}<h1>Резервные копии панели</h1>
+<p>Копия содержит БД панели и её настройки, зашифрованные секреты заявок и очереди. Храните архив в защищённом месте. Это не резервная копия Synapse. Для восстановления нужен тот же ключ PASSWORD_ENCRYPTION_KEY; файл .env сохраняется отдельно.</p>
+<form method="post" action="/backups/download"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button>Скачать копию</button></form>
+<h2>Восстановление</h2><p>Текущая БД будет заменена. Перед заменой сохраняется копия в data/backups. Активные операции с пользователями сначала завершите. После восстановления войдите снова.</p>
+<form method="post" action="/backups/restore" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><label>Архив ZIP (до 64 МиБ)<input type="file" name="backup" accept=".zip" required></label><label><input type="checkbox" name="confirmed" value="true" required>Подтверждаю замену базы</label><button>Восстановить</button></form>{% endblock %}

@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     admin_email: str
     admin_username: str
     admin_password_hash: str
+    host_operations_socket: str = "/app/host-operations/control.sock"
+    trusted_proxies: str = "127.0.0.1,::1"
     host_metrics_file: str = "/app/host-metrics/dashboard.json"
     enable_diagnostics: bool = True
     login_attempts: int = Field(default=10, ge=1)

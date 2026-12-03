@@ -37,3 +37,11 @@ def client():
 def no_live_update_checks(monkeypatch):
     monkeypatch.setattr('app.main.synapse_update_status', lambda: dict(
         current=None, latest=None, update_available=None, version_error=True, release_error=True))
+
+
+@pytest.fixture(autouse=True)
+def isolate_background_workers(monkeypatch):
+    import asyncio
+    async def idle(): await asyncio.Event().wait()
+    monkeypatch.setattr('app.status_checks.worker',idle)
+    monkeypatch.setattr('app.outbox.worker',idle)
