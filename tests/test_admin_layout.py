@@ -21,7 +21,7 @@ def test_admin_navigation_and_user_actions(client, monkeypatch):
     monkeypatch.setattr('app.main.MatrixClient', lambda: matrix)
     response = client.get('/users')
     assert response.status_code == 200
-    assert '/static/admin.css' in response.text
+    assert '/static/admin.css?v=' in response.text
     assert 'aria-label="Мобильное меню"' in response.text
     assert 'href="/users" aria-current="page"' in response.text
     assert '<details><summary' in response.text
