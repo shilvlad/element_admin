@@ -76,3 +76,14 @@ docker compose up -d --build
 загрузку. Для принудительного пересчёта остановите timer, удалите только
 /var/lib/element-admin-metrics/state.sqlite3 и снова запустите службу/timer.
 Не удаляйте файлы Synapse. Для PostgreSQL понадобится другой адаптер.
+
+## Автоматическая установка
+
+Deploy запускает `sudo -n python3 scripts/install_metrics.py` перед пересозданием
+контейнера. Нужен root или sudo без пароля у пользователя деплоя. Скрипт определяет
+User, PID и --config-path работающего matrix-synapse.service; читает YAML через
+интерпретатор Synapse, не выводя конфигурацию или секреты. При неизвестной
+конфигурации останавливается. Сохраняет существующие mountpoints, делает
+.env.before-metrics перед первым изменением .env, проверяет чтение SQLite и
+экспорт в контейнере. Synapse не перезапускается. Для отключения:
+`sudo systemctl disable --now element-admin-metrics.timer`.
