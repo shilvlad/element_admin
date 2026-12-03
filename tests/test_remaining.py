@@ -202,3 +202,16 @@ def test_health_alerts_only_notify_on_transitions():
             observe(db, 'test', 'Test service', available)
             db.commit()
             assert db.query(Delivery).count() == (0 if index < 4 else 1 if index < 6 else 2)
+
+def test_manual_status_refresh_invalidates_release_cache_and_is_limited(client,monkeypatch):
+    from unittest.mock import Mock
+    from app import updates,status_checks
+    login(client,monkeypatch)
+    assert client.post('/updates/refresh',follow_redirects=False).status_code==303
+    assert client.post('/updates/refresh',follow_redirects=False).status_code==429
+    matrix=Mock();matrix.list_users.return_value={'users':[]}
+    monkeypatch.setattr('app.main.MatrixClient',lambda:matrix)
+    updates._cache['expires']=99999999999
+    assert status_checks.refresh_snapshot(force=True)
+    assert updates._cache['expires']==0
+    assert status_checks.load_snapshot()['available']

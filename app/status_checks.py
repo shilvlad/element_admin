@@ -20,7 +20,7 @@ def load_snapshot():
         except (ValueError,TypeError): return {}
 
 
-def refresh_snapshot():
+def refresh_snapshot(force=False):
     from .main import MatrixClient, synapse_update_status
     now=int(time.time())
     # Persist a lease; all workers/processes share it. No external I/O in GET /.
@@ -33,6 +33,9 @@ def refresh_snapshot():
         changed=db.execute(update(PanelSetting).where(PanelSetting.key=='dashboard_check_lease',PanelSetting.value < str(now)).values(value=str(now+120)))
         db.commit()
         if not changed.rowcount: return False
+    if force:
+        from .updates import _lock,_cache
+        with _lock: _cache['expires']=0
     previous=load_snapshot()
     result=dict(checked_at=now,available=False,total=None,active=None,deactivated=None,seen=None)
     try:
@@ -55,19 +58,23 @@ def refresh_snapshot():
 
 
 async def worker():
-    # Delay only the initial check; startup and page loads remain fast.
     await asyncio.sleep(2)
+    due=0
     while True:
-        try: await asyncio.to_thread(refresh_snapshot)
-        except Exception: pass
-        for _ in range(60):
-            await asyncio.sleep(5)
+        try:
             with SessionLocal() as db:
                 request=db.get(PanelSetting,'dashboard_refresh_requested')
-                if request and request.value=='true':
-                    request.value='false'
-                    db.commit()
-                    break
+                requested=bool(request and request.value=='true')
+            if time.time()>=due or requested:
+                completed=await asyncio.to_thread(refresh_snapshot,requested)
+                due=time.time()+(300 if completed else 5)
+                if completed and requested:
+                    with SessionLocal() as db:
+                        db.merge(PanelSetting(key='dashboard_refresh_requested',value='false'))
+                        db.commit()
+        except Exception:
+            due=time.time()+5
+        await asyncio.sleep(5)
 
 
 @router.post('/updates/refresh')
