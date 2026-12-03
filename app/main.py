@@ -377,7 +377,7 @@ def deactivate(request: Request, user_id: str, confirmed: bool = Form(False)):
     if not confirmed:
         return confirm_action(request, user_id, "Деактивировать пользователя",
             "Пользователь потеряет доступ к аккаунту. Это действие не является удалением всех его данных.")
-    try: MatrixClient().update_user(user_id,deactivated=True, matrix=matrix); msg="деактивирован"; action="DEACTIVATE"
+    try: MatrixClient().update_user(user_id,deactivated=True); msg="деактивирован"; action="DEACTIVATE"
     except Exception as e: return templates.TemplateResponse("result.html", {"request":request,"message":"Не удалось деактивировать пользователя. Проверьте доступность Synapse."},status_code=502)
     with SessionLocal() as db: audit(db,actor(request),action,user_id,client_ip(request)); db.commit()
     return RedirectResponse("/users",303)
