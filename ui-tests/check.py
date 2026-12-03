@@ -27,7 +27,7 @@ with sync_playwright() as p:
                 else: assert all(box['x']==boxes[0]['x'] for box in boxes)
             if path=='/users':
                 page.locator('.user-actions summary').first.click()
-                assert page.get_by_role('button',name='Ссылка для пароля',exact=True).is_visible()
+                assert page.get_by_role('button',name='Сбросить пароль по ссылке',exact=True).is_visible()
             page.screenshot(path=str(output/(name+'-'+(path.strip('/') or 'home')+'.png')),full_page=True)
         page.close()
     browser.close()

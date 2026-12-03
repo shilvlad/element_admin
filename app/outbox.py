@@ -40,8 +40,11 @@ def deliver(row,payload):
         from .mail import send_moderation_notice
         send_moderation_notice(payload['rid'],payload['username'],payload['requester'])
     elif row.channel=='password':
-        from .main import send_password_notice
-        send_password_notice(row.recipient,payload['user_id'],payload['password'])
+        # Retire pending legacy deliveries without sending their passwords.
+        return False
+    elif row.channel=='health':
+        from .mail import send_health_notice
+        send_health_notice(row.recipient, payload['message'])
     elif row.channel=='password-link':
         from .mail import send_link_notice
         send_link_notice(row.recipient,payload['user_id'],payload['link'],row.key)
@@ -53,7 +56,7 @@ def deliver(row,payload):
         sender=matrix.whoami()
         room=notification_room(matrix,sender,row.recipient)
         txn=hashlib.sha256(row.key.encode()).hexdigest()
-        matrix.send_notification(room,txn,f"Новая заявка #{payload['rid']}\nЛогин: {payload['username']}\n{settings.app_base_url.rstrip('/')}/requests#request-{payload['rid']}")
+        matrix.send_notification(room,txn,f"Новая заявка #{payload['rid']}\nЛогин: {payload['username']}\n{settings.app_base_url.rstrip('/')}/requests?status=all#request-{payload['rid']}")
     else: raise ValueError('Unknown delivery channel')
 
 

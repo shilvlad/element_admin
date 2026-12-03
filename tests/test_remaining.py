@@ -192,3 +192,13 @@ def test_failed_host_health_keeps_backup_and_requires_manual_recovery(tmp_path,m
     assert json.loads((backup/'manifest.json').read_text())['previous_override']=='[Service]\nOld=yes\n'
     assert calls[-1]==['systemctl','stop','matrix-synapse.service']
     assert config['python']=='/old-python'
+
+
+def test_health_alerts_only_notify_on_transitions():
+    from app.health_alerts import observe
+
+    with SessionLocal() as db:
+        for index, available in enumerate([False, True, False, False, False, False, True, True]):
+            observe(db, 'test', 'Test service', available)
+            db.commit()
+            assert db.query(Delivery).count() == (0 if index < 4 else 1 if index < 6 else 2)

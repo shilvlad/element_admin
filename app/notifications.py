@@ -163,7 +163,7 @@ def notify_registration(rid):
             if req is None:
                 return
             body = (f"Новая заявка #{rid}\nЛогин: {req.username}\n"
-                    f"{settings.app_base_url.rstrip('/')}/requests#request-{rid}")
+                    f"{settings.app_base_url.rstrip('/')}/requests?status=all#request-{rid}")
         matrix = MatrixClient()
         sender = matrix.whoami()
         for recipient in values["recipients"]:

@@ -199,29 +199,25 @@ def test_recovery_after_lease_expired(admin, matrix):
     assert read_req(rid).status == 'APPROVED'
 
 
-@pytest.mark.parametrize('profile,smtp_failure,delivered', [
-    ({'threepids': [{'medium': 'email', 'address': 'user@example.com'}]}, False, True),
-    ({'threepids': [{'medium': 'email', 'address': 'user@example.com'}]}, True, False),
-    ({'threepids': []}, False, False),
-    ({'threepids': [{'medium': 'email', 'address': 'bad\n@example.com'}]}, False, False),
-])
-def test_password_delivery_uses_profile_and_has_manual_fallback(admin, matrix, monkeypatch, profile, smtp_failure, delivered):
-    matrix.get_user.return_value = profile
-    sender = Mock(side_effect=RuntimeError('smtp-password') if smtp_failure else None)
-    monkeypatch.setattr('app.main.send_password_notice', sender)
-    monkeypatch.setattr('app.main.generate_password', lambda: 'new-test-password')
+@pytest.mark.parametrize('has_email', [True, False])
+def test_reset_queues_link_or_displays_it(admin, matrix, monkeypatch, has_email):
+    from app.db import Delivery
+    from app.security import decrypt_secret
+    matrix.get_user.return_value = {'threepids': [
+        {'medium': 'email', 'address': 'user@example.com'}
+    ] if has_email else []}
+    monkeypatch.setattr('app.password_links.MatrixClient', lambda: matrix)
     response = admin.post('/users/' + UID + '/password', data={'email': 'attacker@example.com'})
     assert response.status_code == 200
     assert response.headers['cache-control'] == 'no-store'
-    if delivered:
-        sender.assert_called_once_with('user@example.com', UID, 'new-test-password')
-        assert 'new-test-password' not in response.text
-    else:
-        assert 'new-test-password' in response.text
-    assert 'attacker@example.com' not in response.text
-    assert 'smtp-password' not in response.text
+    assert ('/password-link/open#' in response.text) is not has_email
+    matrix.reset_password.assert_not_called()
     with SessionLocal() as db:
-        assert all('new-test-password' not in log.details for log in db.query(AuditLog))
+        delivery = db.query(Delivery).filter_by(channel='password-link').one_or_none()
+        assert bool(delivery) == has_email
+        if has_email:
+            assert delivery.recipient == 'user@example.com'
+            assert '/password-link/open#' in decrypt_secret(delivery.payload_enc)
 
 
 def test_recovery_does_not_claim_another_requests_username(admin, matrix):

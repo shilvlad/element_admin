@@ -22,7 +22,8 @@ def test_user_action_waits_for_confirmation(client, monkeypatch, action):
     matrix.update_user.assert_not_called()
     response = client.post(url, data={'confirmed': 'true'}, follow_redirects=False)
     if action == 'password':
-        matrix.reset_password.assert_called_once()
+        matrix.reset_password.assert_not_called()
+        assert '/password-link/open#' in response.text
     else:
         matrix.update_user.assert_called_once()
 

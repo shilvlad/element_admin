@@ -21,11 +21,15 @@ def digest(token): return hashlib.sha256(token.encode()).hexdigest()
 
 @router.post('/users/{user_id:path}/password-link')
 def issue(request: Request,user_id:str):
+    return issue_link(request, user_id)
+
+
+def issue_link(request, user_id, activated=False, matrix=None):
     from .main import templates
-    matrix=MatrixClient()
+    matrix = matrix or MatrixClient()
     try:
         profile=matrix.get_user(user_id)
-        if profile.get('deactivated'): raise HTTPException(400,'Учётная запись деактивирована')
+        if not activated and profile.get('deactivated'): raise HTTPException(400,'Учётная запись деактивирована')
     except MatrixError: raise HTTPException(502,'Не удалось получить профиль пользователя') from None
     address=None
     for item in profile.get('threepids',[]):
@@ -47,7 +51,7 @@ def issue(request: Request,user_id:str):
             enqueue(db,'password-link:'+digest(token),'password-link',address,dict(user_id=user_id,link=link),ttl=1800)
         audit(db,request.session['username'],'PASSWORD_LINK_CREATED',user_id)
         db.commit()
-    return templates.TemplateResponse('result.html',dict(request=request,message='Одноразовая ссылка действует 30 минут. '+('Письмо добавлено в очередь.' if address else 'Email не указан. Передайте ссылку пользователю.'),secret=link if not address else None),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+    return templates.TemplateResponse('result.html',dict(request=request,message=('Учётная запись активирована. ' if activated else '')+'Одноразовая ссылка действует 30 минут. '+('Письмо добавлено в очередь.' if address else 'Email не указан. Передайте ссылку пользователю.'),password_link=link if not address else None),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
 
 
 @router.get('/password-link/open')

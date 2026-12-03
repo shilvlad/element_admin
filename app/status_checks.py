@@ -47,6 +47,8 @@ def refresh_snapshot():
     except Exception: result['synapse_update']=dict(previous.get('synapse_update',{}),release_error=True,version_error=True,update_available=None)
     with SessionLocal() as db:
         db.merge(PanelSetting(key=KEY,value=json.dumps(result)))
+        from .health_alerts import check_alerts
+        check_alerts(db, result["available"])
         db.merge(PanelSetting(key='dashboard_check_lease',value=str(int(time.time())+60)))
         db.commit()
     return True

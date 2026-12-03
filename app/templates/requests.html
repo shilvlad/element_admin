@@ -2,12 +2,18 @@
 
 {% block content %}
 <h1>Заявки</h1>
+<nav aria-label="Фильтр заявок">
+{% for value, label in [('pending','Ожидающие'),('problems','Проблемные'),('all','Все')] %}
+<a href="/requests?status={{ value }}"{% if status == value %} aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+</nav>
 
 {% for r in rows %}
 <article id="request-{{r.id}}">
     <div class="request-heading"><b>#{{r.id}} · {{r.username}}</b>
     <span class="badge {{ 'approved' if r.status == 'APPROVED' else ('rejected' if r.status == 'REJECTED' else 'pending') }}">{{ {'PENDING': 'Ожидает', 'APPROVED': 'Одобрена', 'REJECTED': 'Отклонена', 'EXPIRED': 'Истекла', 'ERROR': 'Ошибка', 'CREATING': 'Создаётся', 'CREATED': 'Создана', 'RECOVERING': 'Восстановление'}.get(r.status, r.status) }}</span></div>
     <p class="quiet">{{r.requester}}</p>
+    {% if r.id in minutes %}<p>До истечения: {{ minutes[r.id] // 60 }} ч {{ minutes[r.id] % 60 }} мин</p>{% endif %}
 
     {% if r.error_message %}
     <p class="error">{{r.error_message}}</p>
