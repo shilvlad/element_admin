@@ -81,12 +81,22 @@ def test_dashboard_shows_update_and_requires_login(client, monkeypatch, source):
     assert client.get('/', follow_redirects=False).status_code == 303
     check.assert_not_called()
     login(client, monkeypatch)
+    from app.status_checks import refresh_snapshot
+    with __import__('app.db',fromlist=['SessionLocal']).SessionLocal() as db:
+        from app.db import PanelSetting
+        db.merge(PanelSetting(key='dashboard_check_lease',value='0'));db.commit()
+    refresh_snapshot()
     response = client.get('/')
     assert response.status_code == 200
     assert 'Доступна новая версия Synapse' in response.text
     assert updates.RELEASE_PAGE + '/tag/v1.100.0' in response.text
     updates._cache['expires'] = 0
     source[0].side_effect = httpx.ConnectError('secret')
+    from app.status_checks import refresh_snapshot
+    with __import__('app.db',fromlist=['SessionLocal']).SessionLocal() as db:
+        from app.db import PanelSetting
+        db.merge(PanelSetting(key='dashboard_check_lease',value='0'));db.commit()
+    refresh_snapshot()
     response = client.get('/')
     assert 'Не удалось проверить обновления' in response.text
     assert 'Более новая стабильная версия не найдена' not in response.text

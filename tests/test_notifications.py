@@ -129,7 +129,8 @@ def test_application_saved_if_notification_fails(client, monkeypatch, matrix):
     assert submit(client).status_code == 200
     with SessionLocal() as db:
         assert db.query(RegistrationRequest).one().status == 'PENDING'
-        assert db.query(AuditLog).filter_by(action='MATRIX_NOTICE_ERROR').count() == 1
+        from app.db import Delivery
+        assert db.query(Delivery).filter_by(channel='matrix',status='PENDING').count()==1
 
 
 def test_matrix_transport_uses_configured_token(monkeypatch):

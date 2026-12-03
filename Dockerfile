@@ -16,4 +16,4 @@ ARG BUILD_DATE=unknown
 ENV BUILD_COMMIT=$BUILD_COMMIT
 ENV BUILD_DATE=$BUILD_DATE
 EXPOSE 8080
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers"]

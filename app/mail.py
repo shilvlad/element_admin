@@ -25,6 +25,8 @@ def send_moderation_notice(request_id, username, requester):
     if not email_notices_enabled():
         return
     msg = EmailMessage()
+    import hashlib
+    msg["Message-ID"]='<'+hashlib.sha256(f'{settings.app_base_url}:{request_id}'.encode()).hexdigest()+'@element-admin.local>'
     msg["Subject"] = f"Новая заявка Matrix #{request_id}"
     msg["From"] = sender_address()
     msg["To"] = settings.admin_email
@@ -50,4 +52,18 @@ def send_password_notice(address, user_id, password):
             smtp.starttls(context=ssl.create_default_context())
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password)
+        smtp.send_message(msg)
+
+
+def send_link_notice(address,user_id,link,key):
+    import hashlib
+    msg=EmailMessage()
+    msg['Subject']='Задать пароль Matrix'
+    msg['From']=sender_address()
+    msg['To']=address
+    msg['Message-ID']='<'+hashlib.sha256(key.encode()).hexdigest()+'@element-admin.local>'
+    msg.set_content(f'Учётная запись: {user_id}\nОдноразовая ссылка действует 30 минут:\n{link}\nЕсли вы не ожидали это письмо, не открывайте ссылку.')
+    with smtplib.SMTP(settings.smtp_host,settings.smtp_port,timeout=15) as smtp:
+        if settings.smtp_starttls: smtp.starttls(context=ssl.create_default_context())
+        if settings.smtp_user: smtp.login(settings.smtp_user,settings.smtp_password)
         smtp.send_message(msg)

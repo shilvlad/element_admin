@@ -1,4 +1,5 @@
 from .host_metrics import load_metrics
+from .errors import safe_error
 from .build import build_info
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, timedelta
@@ -29,20 +30,49 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 
+async def serialize_mutations(request: Request):
+    if request.method in ('POST','PUT','PATCH','DELETE'):
+        async with request.app.state.mutation_lock:
+            yield
+    else:
+        yield
+
+
+def check_access(request: Request):
+    from .access import allowed
+    response=allowed(request)
+    if response is not None:
+        from fastapi import HTTPException
+        raise HTTPException(303, headers={'Location':'/login'})
+
+
 @asynccontextmanager
 async def lifespan(app):
+    app.state.mutation_lock=asyncio.Lock()
     init_db()
     await asyncio.to_thread(expire_requests)
     task = asyncio.create_task(expiry_loop())
+    from .outbox import worker
+    delivery_task = asyncio.create_task(worker())
+    from .status_checks import worker as checks_worker
+    checks_task = asyncio.create_task(checks_worker())
     try:
         yield
     finally:
+        checks_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await checks_task
+        delivery_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await delivery_task
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
 
-app = FastAPI(title=settings.app_name, lifespan=lifespan, dependencies=[Depends(protect_forms)])
+app = FastAPI(title=settings.app_name, lifespan=lifespan, dependencies=[Depends(serialize_mutations), Depends(protect_forms), Depends(check_access)])
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=settings.app_base_url.startswith("https://"), same_site="lax", max_age=28800)
+from .proxy import TrustedProxyMiddleware
+app.add_middleware(TrustedProxyMiddleware,trusted=settings.trusted_proxies)
 templates = Jinja2Templates(directory="app/templates")
 templates.env.globals.update(matrix_homeserver=settings.matrix_homeserver.rstrip("/"), matrix_server_name=settings.matrix_server_name)
 templates.env.globals["csrf_token"] = csrf_token
@@ -52,11 +82,26 @@ app.include_router(router)
 app.include_router(recovery_router)
 app.include_router(settings_router)
 app.include_router(expiry_router)
+from .access import router as access_router, allowed, can
+from .backups import router as backup_router
+app.include_router(access_router)
+app.include_router(backup_router)
+from .outbox import router as outbox_router
+from .password_links import router as links_router
+app.include_router(outbox_router)
+app.include_router(links_router)
+from .status_checks import router as status_router
+app.include_router(status_router)
+from .host_operations import router as host_router
+app.include_router(host_router)
+
+templates.env.globals['can'] = can
 password_hasher = PasswordHasher()
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 def admin_required(request: Request):
-    return request.session.get("admin") is True
+    from .access import role
+    return role(request) is not None
 
 def login_redirect(): return RedirectResponse("/login", status_code=303)
 def actor(request): return request.session.get("username", "unknown")
@@ -67,14 +112,12 @@ def login_page(request: Request): return templates.TemplateResponse("login.html"
 
 @app.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...)):
-    if username == settings.admin_username:
-        try:
-            password_hasher.verify(settings.admin_password_hash, password)
-            request.session.clear()
-            request.session.update({"admin": True, "username": username})
-            return RedirectResponse("/", status_code=303)
-        except VerifyMismatchError:
-            pass
+    from .access import authenticate
+    session=authenticate(username,password)
+    if session:
+        request.session.clear()
+        request.session.update(session)
+        return RedirectResponse('/',303)
 
     return templates.TemplateResponse(
         "login.html",
@@ -94,21 +137,11 @@ def dashboard(request: Request):
         errors = db.scalar(select(func.count()).select_from(AuditLog).where(
             AuditLog.ts >= cutoff, AuditLog.action.like("%ERROR")))
         recent = db.scalars(select(AuditLog).order_by(desc(AuditLog.ts)).limit(10)).all()
-    available = False
-    total = active = deactivated = seen = None
-    try:
-        users = MatrixClient().list_users(include_deactivated=True).get("users", [])
-        available = True
-        total = len(users)
-        deactivated = sum(bool(u.get("deactivated")) for u in users)
-        active = total - deactivated
-        if any("last_seen_ts" in u for u in users):
-            seen = sum((u.get("last_seen_ts") or 0) >= cutoff.timestamp()*1000 for u in users)
-    except MatrixError:
-        pass
-    return templates.TemplateResponse("dashboard.html", dict(request=request, statuses=statuses, errors=errors,
-        recent=recent, available=available, total=total, active=active, deactivated=deactivated, seen=seen,
-        synapse_update=synapse_update_status()))
+    from .status_checks import load_snapshot
+    snapshot=load_snapshot()
+    return templates.TemplateResponse('dashboard.html',dict(request=request,statuses=statuses,errors=errors,recent=recent,
+        available=snapshot.get('available',False) and int(time.time())-snapshot.get('checked_at',0)<900,users_checked_at=snapshot.get('users_checked_at'),total=snapshot.get('total'),active=snapshot.get('active'),deactivated=snapshot.get('deactivated'),seen=snapshot.get('seen'),
+        checked_at=snapshot.get('checked_at'),synapse_update=snapshot.get('synapse_update',dict(version_error=True,release_error=True))))
 
 @app.get("/request")
 def request_page(request: Request): return templates.TemplateResponse("request.html", {"request": request})
@@ -155,14 +188,13 @@ def create_request(request: Request, background_tasks: BackgroundTasks, username
             db.flush()
             db.add(RegistrationReservation(username=username, request_id=req.id))
             audit(db, requester.strip(), "REGISTRATION_REQUEST", f"request:{req.id}", client_ip(request), f"username={username}")
+            from .outbox import queue_registration
+            queue_registration(db,req)
             db.commit()
         except IntegrityError:
             db.rollback()
             return invalid("Заявка на этот логин уже существует", 409)
         rid = req.id
-    try: send_moderation_notice(rid, username, requester)
-    except Exception: pass
-    background_tasks.add_task(notify_registration, rid)
     return templates.TemplateResponse("result.html", {"request": request, "message": f"Заявка #{rid} создана и отправлена на модерацию. После одобрения войдите с выбранным паролем. Статус уточните у администратора."})
 
 @app.get("/requests")
@@ -174,6 +206,9 @@ def requests_page(request: Request):
 
 @app.post("/requests/{rid}/approve")
 def approve(request: Request, rid: int, is_admin: bool = Form(False), confirmed: bool = Form(False)):
+    if is_admin and not can(request,'admin'):
+        from fastapi import HTTPException
+        raise HTTPException(403,'Только администратор панели может назначать администратора Matrix')
     if not admin_required(request): return login_redirect()
     expire_requests()
     with SessionLocal() as db:
@@ -331,9 +366,17 @@ def password_result(request, matrix, user_id, password, message):
     delivered = False
     if address:
         try:
-            send_password_notice(address, user_id, password)
-            delivered = True
-            message += f" Новый пароль отправлен на {address}."
+            import secrets
+            from .outbox import enqueue,process_due
+            from .db import Delivery
+            key='password:'+secrets.token_hex(16)
+            with SessionLocal() as db:
+                enqueue(db,key,'password',address,dict(user_id=user_id,password=password),ttl=1800)
+                db.commit()
+            process_due(only_key=key)
+            with SessionLocal() as db:
+                delivered=db.scalar(select(Delivery.status).where(Delivery.key==key))=='SENT'
+            message += f" Новый пароль отправлен на {address}." if delivered else " Письмо сохранено в очереди. Проверьте раздел Доставка. Передайте пароль вручную при необходимости."
         except Exception:
             message += " Письмо не отправлено. Передайте пароль пользователю вручную."
     else:
@@ -377,7 +420,7 @@ def deactivate(request: Request, user_id: str, confirmed: bool = Form(False)):
         return confirm_action(request, user_id, "Деактивировать пользователя",
             "Пользователь потеряет доступ к аккаунту. Это действие не является удалением всех его данных.")
     try: MatrixClient().update_user(user_id,deactivated=True); msg="деактивирован"; action="DEACTIVATE"
-    except Exception as e: return templates.TemplateResponse("result.html", {"request":request,"message":str(e)},status_code=502)
+    except Exception as e: return templates.TemplateResponse("result.html", {"request":request,"message":"Не удалось деактивировать пользователя. Проверьте доступность Synapse."},status_code=502)
     with SessionLocal() as db: audit(db,actor(request),action,user_id,client_ip(request)); db.commit()
     return RedirectResponse("/users",303)
 
@@ -411,18 +454,18 @@ def diagnostics(request: Request):
         MatrixClient().health()
         checks.append(("Synapse client API / TLS", True, "OK"))
     except Exception as e:
-        checks.append(("Synapse client API / TLS", False, str(e)[:500]))
+        checks.append(("Synapse client API / TLS", False, safe_error(e)))
     try:
         MatrixClient().admin_health()
         checks.append(("Synapse Admin API + token", True, "OK"))
     except Exception as e:
-        checks.append(("Synapse Admin API + token", False, str(e)[:500]))
+        checks.append(("Synapse Admin API + token", False, safe_error(e)))
     try:
         with SessionLocal() as db:
             db.execute(select(AuditLog).limit(1)).all()
         checks.append(("Database", True, "OK"))
     except Exception as e:
-        checks.append(("Database", False, str(e)[:500]))
+        checks.append(("Database", False, safe_error(e)))
     return templates.TemplateResponse("diagnostics.html", {"request": request, "checks": checks, "metrics": load_metrics(settings.host_metrics_file)})
 
 

@@ -8,11 +8,14 @@
 <div class="dashboard-columns">
 <div>
 <section class="card"><h2>Состояние Synapse</h2>
-<p><span class="badge {{ 'approved' if available else 'pending' }}">{{ 'API доступен' if available else 'API недоступен' }}</span></p>
+<p><span class="badge {{ 'approved' if available else 'pending' }}">{{ 'API доступен по последней проверке' if available else 'Доступность API не подтверждена' }}</span></p>
+{% if not available and users_checked_at %}<p class="quiet">Сохранённые данные пользователей: {{ fmt_time(users_checked_at*1000) }}.</p>{% endif %}
 <p>Всего пользователей: {{ total if total is not none else 'Нет данных' }} · Деактивированы: {{ deactivated if deactivated is not none else 'Нет данных' }}</p>
 <p class="quiet">Подключались за 24 часа: {{ seen if seen is not none else 'Synapse не передаёт время активности' }}</p>
 <a href="/diagnostics">Проверить состояние →</a></section>
 <section class="card"><h2>Обновления Synapse</h2>
+{% if checked_at %}<p class="quiet">Состояние: {{ fmt_time(checked_at*1000) }}</p>{% else %}<p>Первая фоновая проверка ещё не завершена.</p>{% endif %}
+<form method="post" action="/updates/refresh"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button class="secondary">Проверить снова</button></form>
 <p>Установлено: <b>{{ synapse_update.current or 'Не удалось определить' }}</b></p>
 <p>Последний стабильный релиз: <b>{{ synapse_update.latest or 'Нет данных' }}</b></p>
 {% if synapse_update.release_error %}<p>Не удалось проверить обновления. {{ synapse_update.release_error_reason or '' }} Повторная проверка через 5 минут; сохранённые данные могут быть устаревшими.</p>
@@ -20,7 +23,7 @@
 {% elif synapse_update.update_available == false %}<p class="quiet">Более новая стабильная версия не найдена.</p>{% endif %}
 {% if synapse_update.version_error %}<p>Не удалось получить установленную версию Synapse.</p>{% endif %}
 {% if synapse_update.latest %}<p><a href="{{ synapse_update.release_url }}" target="_blank" rel="noopener noreferrer">Изменения релиза →</a></p>{% endif %}
-{% if synapse_update.checked_at %}<p class="quiet">Проверено: {{ fmt_time(synapse_update.checked_at) }}. Автоматическая проверка раз в час при открытии главной.</p>{% endif %}
+{% if synapse_update.checked_at %}<p class="quiet">Проверено: {{ fmt_time(synapse_update.checked_at) }}. Фоновая проверка без ожидания при загрузке страницы.</p>{% endif %}
 </section>
 <section class="card"><h2>Обработка заявок</h2>
 <p>Ошибки: {{ statuses.get('ERROR', 0) }} · Создаются: {{ statuses.get('CREATING', 0) }} · Созданы, не завершены: {{ statuses.get('CREATED', 0) }} · Восстанавливаются: {{ statuses.get('RECOVERING', 0) }}</p>

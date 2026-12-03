@@ -92,6 +92,8 @@ def test_dashboard_counts_synapse_and_local_operations(admin, matrix):
     with SessionLocal() as db:
         db.add(AuditLog(actor='admin', action='APPROVE_ERROR', target='request:1'))
         db.commit()
+    from app.status_checks import refresh_snapshot
+    refresh_snapshot()
     response = admin.get('/')
     assert response.status_code == 200
     assert response.context['available'] is True
@@ -104,6 +106,8 @@ def test_dashboard_counts_synapse_and_local_operations(admin, matrix):
 
 def test_dashboard_outage_does_not_fake_zero_users(admin, matrix):
     matrix.list_users.side_effect = MatrixError('token-leak')
+    from app.status_checks import refresh_snapshot
+    refresh_snapshot()
     response = admin.get('/')
     assert response.status_code == 200
     assert response.context['total'] is None

@@ -11,12 +11,12 @@
 <body{% if admin_layout %} class="admin-layout"{% endif %}>
 {% if admin_layout %}
 {% set path = request.url.path %}
-{% set sections = [('/', 'Главная'), ('/requests', 'Заявки'), ('/users', 'Пользователи'), ('/rooms', 'Комнаты'), ('/audit', 'Аудит'), ('/diagnostics', 'Состояние'), ('/settings', 'Настройки'), ('/about', 'О сборке')] %}
+{% set sections = [('/', 'Главная'), ('/requests', 'Заявки'), ('/users', 'Пользователи'), ('/rooms', 'Комнаты'), ('/audit', 'Аудит'), ('/diagnostics', 'Состояние'), ('/settings', 'Настройки'), ('/admins', 'Администраторы'), ('/backups', 'Копии'), ('/deliveries', 'Доставка'), ('/host-operations', 'Обновление сервера'), ('/about', 'О сборке')] %}
 <aside class="sidebar">
 <a class="brand" href="/">element<span>admin</span></a>
 <p class="nav-caption">УПРАВЛЕНИЕ MATRIX</p>
 <nav aria-label="Основное меню">
-{% for href, title in sections %}<a href="{{ href }}"{% if path == href or (href != '/' and path.startswith(href + '/')) %} aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
+{% for href, title in sections if href not in ['/settings','/admins','/backups','/deliveries','/host-operations'] or can(request,'admin') %}<a href="{{ href }}"{% if path == href or (href != '/' and path.startswith(href + '/')) %} aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
 </nav>
 <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button class="secondary">Выйти из панели</button></form>
 </aside>
