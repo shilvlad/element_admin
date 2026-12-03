@@ -1,1 +1,17 @@
-{% extends 'base.html' %}{% block content %}<h1>Аудит</h1>{% for r in rows %}<article><b>{{r.ts}}</b> {{r.actor}} — {{r.action}} — {{r.target}} — {{r.details}}</article>{% endfor %}{% endblock %}
+{% extends 'base.html' %}
+{% block content %}
+<h1>Аудит</h1>
+<form method="get" action="/audit">
+<label>Пользователь или объект <input name="target" value="{{ target }}"></label>
+<label>Исполнитель <input name="executor" value="{{ executor }}"></label>
+<label>Действие <input name="action" value="{{ action }}"></label>
+<label>С (UTC) <input type="date" name="since" value="{{ since or '' }}"></label>
+<label>По (UTC) <input type="date" name="until" value="{{ until or '' }}"></label>
+<button>Найти</button> <a href="/audit">Сбросить</a>
+</form>
+{% for r in rows %}
+<article><b>{{ r.ts }}</b> {{ r.actor }} — {{ r.action }} — {{ r.target }} — {{ r.details }}</article>
+{% else %}<p>Записей нет.</p>{% endfor %}
+{% if page > 1 %}<a href="{{ request.url.include_query_params(page=page-1) }}">Назад</a>{% endif %}
+{% if more %}<a href="{{ request.url.include_query_params(page=page+1) }}">Далее</a>{% endif %}
+{% endblock %}

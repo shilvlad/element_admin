@@ -1,4 +1,5 @@
 {% extends 'base.html' %}{% block content %}
+<a href="/audit?target={{ user_id|urlencode }}">История действий в аудите</a>
 <h1>{{ user.displayname or user_id }}</h1><p>{{ user_id }}</p>
 <p>Статус: {{ 'Деактивирован' if user.deactivated else 'Активен' }} · Последнее подключение: {{ last_seen }}</p>
 <p>Email: {% for address in user.threepids or [] %}{% if address.medium == 'email' %}{{ address.address }} {% endif %}{% endfor %}</p>

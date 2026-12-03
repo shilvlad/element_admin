@@ -2,7 +2,7 @@ from .host_metrics import load_metrics
 from .errors import safe_error
 from .build import build_info
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, time as day_time, timezone, timedelta
 import time
 import asyncio
 from contextlib import suppress
@@ -198,11 +198,25 @@ def create_request(request: Request, background_tasks: BackgroundTasks, username
     return templates.TemplateResponse("result.html", {"request": request, "message": f"Заявка #{rid} создана и отправлена на модерацию. После одобрения войдите с выбранным паролем. Статус уточните у администратора."})
 
 @app.get("/requests")
-def requests_page(request: Request):
-    if not admin_required(request): return login_redirect()
+def requests_page(request: Request, status: Literal["pending", "problems", "all"] = "pending"):
+    from .expiry import ttl_hours
+
     expire_requests()
-    with SessionLocal() as db: rows = db.scalars(select(RegistrationRequest).order_by(desc(RegistrationRequest.created_at))).all()
-    return templates.TemplateResponse("requests.html", {"request": request, "rows": rows})
+    query = select(RegistrationRequest)
+    if status == "pending":
+        query = query.where(RegistrationRequest.status == "PENDING")
+    elif status == "problems":
+        query = query.where(RegistrationRequest.status.in_(("ERROR", "CREATING", "CREATED", "RECOVERING"))
+            | ((RegistrationRequest.status == "APPROVED") & RegistrationRequest.error_message.is_not(None)))
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        rows = db.scalars(query.order_by(RegistrationRequest.created_at, RegistrationRequest.id)).all()
+        ttl = timedelta(hours=ttl_hours(db))
+    minutes = {
+        row.id: max(0, int((row.created_at.replace(tzinfo=timezone.utc) + ttl - now).total_seconds() // 60))
+        for row in rows if row.status == "PENDING"
+    }
+    return templates.TemplateResponse("requests.html", dict(request=request, rows=rows, status=status, minutes=minutes))
 
 @app.post("/requests/{rid}/approve")
 def approve(request: Request, rid: int, is_admin: bool = Form(False), confirmed: bool = Form(False)):
@@ -270,7 +284,7 @@ def approve(request: Request, rid: int, is_admin: bool = Form(False), confirmed:
             req.error_message = "Создание не подтверждено. Проверьте наличие учётной записи в Synapse перед повтором; существующая запись не будет изменена."
             audit(db, actor(request), "APPROVE_ERROR", f"request:{rid}", client_ip(request))
             db.commit()
-            return RedirectResponse("/requests", 303)
+            return RedirectResponse(f"/requests?status=problems#request-{rid}", 303)
         # Commit account creation and secret deletion before attempting the invite.
         req.password_enc = None
         if not db.scalar(select(ManagedUser).where(ManagedUser.user_id == uid)):
@@ -287,6 +301,7 @@ def approve(request: Request, rid: int, is_admin: bool = Form(False), confirmed:
             req.error_message = "Учётная запись создана. Приглашение в Global не отправлено; можно повторить отдельно."
             audit(db, actor(request), "INVITE_ERROR", uid, client_ip(request))
             db.commit()
+            return RedirectResponse(f"/requests?status=problems#request-{rid}", 303)
     return RedirectResponse("/requests", 303)
 
 
@@ -347,71 +362,14 @@ def users_page(request: Request, q: str = "", status: Literal["active", "deactiv
     return templates.TemplateResponse("users.html", {"request": request, "users": data[(page-1)*50:page*50],
         "q": q, "status": status, "page": page, "pages": pages, "total": total})
 
-def password_result(request, matrix, user_id, password, message):
-    address = None
-    profile_failed = False
-    try:
-        profile = matrix.get_user(user_id)
-        threepids = profile.get("threepids", [])
-        if isinstance(threepids, list):
-            for item in threepids:
-                if item.get("medium") == "email":
-                    try:
-                        address = validate_email(item.get("address", ""), check_deliverability=False).normalized
-                        break
-                    except EmailNotValidError:
-                        continue
-    except MatrixError:
-        profile_failed = True
-    delivered = False
-    if address:
-        try:
-            import secrets
-            from .outbox import enqueue,process_due
-            from .db import Delivery
-            key='password:'+secrets.token_hex(16)
-            with SessionLocal() as db:
-                enqueue(db,key,'password',address,dict(user_id=user_id,password=password),ttl=1800)
-                db.commit()
-            process_due(only_key=key)
-            with SessionLocal() as db:
-                delivered=db.scalar(select(Delivery.status).where(Delivery.key==key))=='SENT'
-            message += f" Новый пароль отправлен на {address}." if delivered else " Письмо сохранено в очереди. Проверьте раздел Доставка. Передайте пароль вручную при необходимости."
-        except Exception:
-            message += " Письмо не отправлено. Передайте пароль пользователю вручную."
-    else:
-        message += " Email недоступен. Передайте пароль пользователю вручную." if profile_failed else " Email не указан. Передайте пароль пользователю вручную."
-    if address:
-        with SessionLocal() as db:
-            audit(db, actor(request), "PASSWORD_EMAIL_SENT" if delivered else "PASSWORD_EMAIL_ERROR", user_id, client_ip(request))
-            db.commit()
-    return templates.TemplateResponse("result.html", {"request": request, "message": message,
-        "secret": None if delivered else password}, headers={"Cache-Control": "no-store"})
-
-
 @app.post("/users/{user_id:path}/reset_password", include_in_schema=False)
 @app.post("/users/{user_id:path}/password")
 def reset_password(request: Request, user_id: str, confirmed: bool = Form(False)):
-    if not admin_required(request): return login_redirect()
+    from .password_links import issue_link
     if not confirmed:
-        return confirm_action(request, user_id, "Сбросить пароль",
-            "Старый пароль перестанет работать, активные сеансы будут завершены. Новый пароль будет отправлен на email профиля либо показан для ручной передачи.")
-    password = generate_password()
-    try:
-        matrix = MatrixClient()
-        matrix.reset_password(user_id, password)
-    except MatrixError as exc:
-        message = {
-            403: "Synapse отказал в доступе. Проверьте права административного токена.",
-            404: "Учётная запись не найдена либо API сброса пароля недоступен.",
-            400: "Synapse отклонил сброс пароля. Проверьте настройки локальной авторизации и требования к паролю.",
-        }.get(exc.status_code, "Не удалось подтвердить сброс пароля в Synapse. Обновите список пользователей и повторите попытку.")
-        return templates.TemplateResponse("result.html", {"request": request, "message": message},
-                                          status_code=502, headers={"Cache-Control": "no-store"})
-    with SessionLocal() as db:
-        audit(db, actor(request), "RESET_PASSWORD", user_id, client_ip(request))
-        db.commit()
-    return password_result(request, matrix, user_id, password, f"Пароль сброшен для {user_id}.")
+        return confirm_action(request, user_id, "Создать ссылку для сброса пароля",
+            "Старый пароль и сеансы действуют до задания нового пароля. Ссылка действует 30 минут.")
+    return issue_link(request, user_id, matrix=MatrixClient())
 
 @app.post("/users/{user_id:path}/deactivate")
 def deactivate(request: Request, user_id: str, confirmed: bool = Form(False)):
@@ -434,13 +392,34 @@ def activate(request: Request,user_id:str):
         action="ACTIVATE"
     except MatrixError: return templates.TemplateResponse("result.html", {"request": request, "message": "Не удалось активировать учётную запись. Проверьте её статус в Synapse перед повтором."}, status_code=502)
     with SessionLocal() as db: audit(db,actor(request),action,user_id,client_ip(request)); db.commit()
-    return password_result(request, matrix, user_id, password, f"Учётная запись {user_id} активирована.")
+    from .password_links import issue_link
+    return issue_link(request, user_id, activated=True, matrix=matrix)
 
 @app.get("/audit")
-def audit_page(request: Request):
-    if not admin_required(request): return login_redirect()
-    with SessionLocal() as db: rows=db.scalars(select(AuditLog).order_by(desc(AuditLog.ts)).limit(500)).all()
-    return templates.TemplateResponse("audit.html", {"request":request,"rows":rows})
+def audit_page(request: Request, target: str = Query("", max_length=255),
+               executor: str = Query("", max_length=255), action: str = Query("", max_length=100),
+               since: str = "", until: str = "", page: int = Query(1, ge=1)):
+    from fastapi import HTTPException
+
+    try:
+        since = date.fromisoformat(since) if since else None
+        until = date.fromisoformat(until) if until else None
+    except ValueError:
+        raise HTTPException(400, "Некорректная дата") from None
+    if since and until and since > until:
+        raise HTTPException(400, "Начальная дата позже конечной")
+    query = select(AuditLog)
+    for column, value in ((AuditLog.target, target), (AuditLog.actor, executor), (AuditLog.action, action)):
+        if value.strip():
+            query = query.where(column.icontains(value.strip(), autoescape=True))
+    if since:
+        query = query.where(AuditLog.ts >= datetime.combine(since, day_time.min, timezone.utc))
+    if until:
+        query = query.where(AuditLog.ts <= datetime.combine(until, day_time.max, timezone.utc))
+    with SessionLocal() as db:
+        rows = db.scalars(query.order_by(AuditLog.ts.desc(), AuditLog.id.desc()).offset((page-1)*50).limit(51)).all()
+    return templates.TemplateResponse("audit.html", dict(request=request, rows=rows[:50], more=len(rows)>50,
+        page=page, target=target, executor=executor, action=action, since=since, until=until))
 
 @app.get("/health")
 def health(): return {"status":"ok","service":"synapse-user-manager"}

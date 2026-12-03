@@ -102,7 +102,7 @@ def test_delivery_reuses_room_and_excludes_secrets(matrix):
     assert len(calls) == 2
     assert calls[0].args[1] != calls[1].args[1]
     body = calls[0].args[2]
-    assert f'/requests#request-{first}' in body and 'newuser' in body
+    assert f'/requests?status=all#request-{first}' in body and 'newuser' in body
     assert 'encrypted-secret' not in body and 'private@example.com' not in body
     with SessionLocal() as db:
         assert db.get(NotificationRoom, (matrix.whoami.return_value, '@ilya:server')) is not None

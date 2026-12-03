@@ -34,23 +34,16 @@ def test_reset_from_rendered_button(admin, synapse):
     response = admin.post(unescape(action))
     assert response.status_code == 200
     assert response.headers['cache-control'] == 'no-store'
-    method, url, kwargs = next(call for call in synapse if call[0] == 'POST')
-    assert method == 'POST'
-    assert url.endswith('/_synapse/admin/v1/reset_password/%40tester%3Aexample.invalid')
-    password = kwargs['json']['new_password']
-    assert kwargs['json'] == {'new_password': password, 'logout_devices': True}
-    assert len(password) == 24
-    assert password in unescape(response.text)
-    assert not any(method == 'PUT' for method, _, _ in synapse)
+    assert '/password-link/open#' in response.text
+    assert all(method == 'GET' for method, _, _ in synapse)
     with SessionLocal() as db:
-        log = db.query(AuditLog).filter_by(action='RESET_PASSWORD').one()
+        log = db.query(AuditLog).filter_by(action='PASSWORD_LINK_CREATED').one()
         assert log.target == '@tester:example.invalid'
-        assert password not in log.details
 
 
 def test_old_button_url_still_works(admin, synapse):
     assert admin.post('/users/@tester:example.invalid/reset_password').status_code == 200
-    assert any(call[0] == 'POST' for call in synapse)
+    assert synapse and all(call[0] == 'GET' for call in synapse)
 
 
 @pytest.mark.parametrize('suffix', ['password', 'reset_password'])
@@ -82,5 +75,5 @@ def test_connection_failure_is_shown_without_password(admin, monkeypatch):
     monkeypatch.setattr('app.matrix.httpx.request', unavailable)
     response = admin.post('/users/@tester:example.invalid/password')
     assert response.status_code == 502
-    assert 'Не удалось подтвердить' in response.text
+    assert 'Не удалось получить профиль' in response.text
     assert 'Временный пароль' not in response.text

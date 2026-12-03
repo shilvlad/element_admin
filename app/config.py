@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     trusted_proxies: str = "127.0.0.1,::1"
     host_metrics_file: str = "/app/host-metrics/dashboard.json"
     enable_diagnostics: bool = True
+    health_alerts_enabled: bool = False
     login_attempts: int = Field(default=10, ge=1)
     registration_attempts: int = Field(default=5, ge=1)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

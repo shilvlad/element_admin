@@ -24,6 +24,7 @@ def matrix(monkeypatch):
         {'name': '@disabled:example.invalid', 'displayname': 'Иван', 'deactivated': True},
         {'name': '@other:example.invalid', 'displayname': None, 'deactivated': True},
     ]}
+    matrix.get_user.return_value = {'threepids': []}
     monkeypatch.setattr('app.main.MatrixClient', lambda: matrix)
     return matrix
 
@@ -99,7 +100,8 @@ def test_activation_sets_new_password(admin, matrix):
     assert args == ('@disabled:example.invalid',)
     assert kwargs['deactivated'] is False
     assert len(kwargs['password']) >= 8
-    assert kwargs['password'] in unescape(response.text)
+    assert kwargs["password"] not in unescape(response.text)
+    assert "/password-link/open#" in response.text
     assert response.headers['cache-control'] == 'no-store'
 
 

@@ -44,14 +44,13 @@
 
     {% if can(request,'users') %}<div class="user-actions"><details><summary aria-label="Действия с пользователем {{ u.name }}">Действия ···</summary><div class="action-menu">
         {% if not u.deactivated %}
-        <form method="post" action="/users/{{ u.name|urlencode }}/password-link"><input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}"><button>Ссылка для пароля</button></form>
         <form method="post" action="/users/{{ u.name | urlencode }}/invite-global">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
 <button type="submit">Пригласить в Global</button>
 </form>
         <form method="post" action="/users/{{ u.name }}/password">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
-            <button type="submit">Сбросить пароль</button>
+            <button type="submit">Сбросить пароль по ссылке</button>
         </form>
 
         <form method="post" action="/users/{{ u.name }}/deactivate">

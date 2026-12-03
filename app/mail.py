@@ -67,3 +67,17 @@ def send_link_notice(address,user_id,link,key):
         if settings.smtp_starttls: smtp.starttls(context=ssl.create_default_context())
         if settings.smtp_user: smtp.login(settings.smtp_user,settings.smtp_password)
         smtp.send_message(msg)
+
+
+def send_health_notice(address, message):
+    msg = EmailMessage()
+    msg['Subject'] = 'Состояние element-admin'
+    msg['From'] = sender_address()
+    msg['To'] = address
+    msg.set_content(message)
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
+        if settings.smtp_starttls:
+            smtp.starttls(context=ssl.create_default_context())
+        if settings.smtp_user:
+            smtp.login(settings.smtp_user, settings.smtp_password)
+        smtp.send_message(msg)
