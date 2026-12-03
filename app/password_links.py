@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select,update
 
 from .config import settings
-from .db import PasswordLink,SessionLocal,audit
+from .db import PasswordLink,Delivery,SessionLocal,audit
 from .matrix import MatrixClient,MatrixError
 from .outbox import enqueue
 
@@ -38,6 +38,9 @@ def issue(request: Request,user_id:str):
     with SessionLocal() as db:
         if db.scalar(select(PasswordLink.token_hash).where(PasswordLink.user_id==user_id,PasswordLink.state=='PROCESSING',PasswordLink.expires_at>now)):
             raise HTTPException(409,'Предыдущее задание пароля ещё выполняется')
+        prior=db.scalars(select(PasswordLink.token_hash).where(PasswordLink.user_id==user_id,PasswordLink.state=='PENDING')).all()
+        if prior:
+            db.execute(update(Delivery).where(Delivery.key.in_(['password-link:'+key for key in prior]),Delivery.status.in_(('PENDING','ERROR','FAILED','UNCERTAIN'))).values(status='CANCELLED',payload_enc=None))
         db.execute(update(PasswordLink).where(PasswordLink.user_id==user_id,PasswordLink.state=='PENDING').values(state='REVOKED'))
         db.add(PasswordLink(token_hash=digest(token),user_id=user_id,expires_at=now+1800,state='PENDING'))
         if address:

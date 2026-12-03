@@ -140,7 +140,7 @@ def dashboard(request: Request):
     from .status_checks import load_snapshot
     snapshot=load_snapshot()
     return templates.TemplateResponse('dashboard.html',dict(request=request,statuses=statuses,errors=errors,recent=recent,
-        available=snapshot.get('available',False),total=snapshot.get('total'),active=snapshot.get('active'),deactivated=snapshot.get('deactivated'),seen=snapshot.get('seen'),
+        available=snapshot.get('available',False) and int(time.time())-snapshot.get('checked_at',0)<900,users_checked_at=snapshot.get('users_checked_at'),total=snapshot.get('total'),active=snapshot.get('active'),deactivated=snapshot.get('deactivated'),seen=snapshot.get('seen'),
         checked_at=snapshot.get('checked_at'),synapse_update=snapshot.get('synapse_update',dict(version_error=True,release_error=True))))
 
 @app.get("/request")

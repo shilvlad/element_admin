@@ -8,7 +8,8 @@
 <div class="dashboard-columns">
 <div>
 <section class="card"><h2>Состояние Synapse</h2>
-<p><span class="badge {{ 'approved' if available else 'pending' }}">{{ 'API доступен' if available else 'API недоступен' }}</span></p>
+<p><span class="badge {{ 'approved' if available else 'pending' }}">{{ 'API доступен по последней проверке' if available else 'Доступность API не подтверждена' }}</span></p>
+{% if not available and users_checked_at %}<p class="quiet">Сохранённые данные пользователей: {{ fmt_time(users_checked_at*1000) }}.</p>{% endif %}
 <p>Всего пользователей: {{ total if total is not none else 'Нет данных' }} · Деактивированы: {{ deactivated if deactivated is not none else 'Нет данных' }}</p>
 <p class="quiet">Подключались за 24 часа: {{ seen if seen is not none else 'Synapse не передаёт время активности' }}</p>
 <a href="/diagnostics">Проверить состояние →</a></section>

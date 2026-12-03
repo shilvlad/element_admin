@@ -99,6 +99,7 @@ jobs:
             'cd /opt/element_admin && \
              git fetch origin master && \
              git reset --hard origin/master && \
+             python3 scripts/predeploy_backup.py && \
              if sudo -n true 2>/dev/null; then sudo -n python3 scripts/install_metrics.py; else echo "Collector installation requires root; normal deploy continues"; fi && \
              docker compose config --quiet && \
              docker compose build --build-arg BUILD_COMMIT="$(git rev-parse HEAD)" --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" && \
