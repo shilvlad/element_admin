@@ -142,3 +142,65 @@ def room_detail(request: Request, room_id: str):
         raise HTTPException(404 if exc.status_code == 404 else 502, 'Не удалось получить комнату')
     return templates.TemplateResponse('room_detail.html', dict(request=request, room=room, members=members,
         room_id=room_id, user_url=user_url, room_url=room_url))
+
+
+def media_size(value):
+    if value is None:
+        return 'Неизвестно'
+    for unit in ('Б', 'КиБ', 'МиБ', 'ГиБ', 'ТиБ'):
+        if value < 1024 or unit == 'ТиБ':
+            return f'{value:g} {unit}' if unit == 'Б' else f'{value:.2f} {unit}'
+        value /= 1024
+
+
+@router.get('/media')
+def media_summary(request: Request, days: int = 0):
+    from datetime import timedelta
+
+    templates, allowed = context()
+    if not allowed(request):
+        return RedirectResponse('/login', 303)
+    if days not in (0, 7, 30, 90):
+        raise HTTPException(400, 'Выберите период: 7, 30, 90 дней или всё время')
+    since = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000) if days else None
+    try:
+        data = MatrixClient().media_statistics(since)
+    except MatrixError:
+        raise HTTPException(502, 'Не удалось получить статистику локальных медиа') from None
+    return templates.TemplateResponse('media_summary.html', dict(request=request, rows=data.get('users', []),
+        days=days, media_size=media_size, user_media_url=user_media_url))
+
+
+def user_media_url(user_id):
+    return '/users/' + quote(user_id, safe='') + '/media'
+
+
+@router.get('/users/{user_id:path}/media')
+def user_media_page(request: Request, user_id: str, cursor: str | None = Query(None, max_length=1024)):
+    templates, allowed = context()
+    if not allowed(request):
+        return RedirectResponse('/login', 303)
+    try:
+        data = MatrixClient().user_media(user_id, cursor)
+    except MatrixError as exc:
+        raise HTTPException(404 if exc.status_code == 404 else 502, 'Не удалось получить файлы пользователя') from None
+    return templates.TemplateResponse('user_media.html', dict(request=request, user_id=user_id,
+        rows=data.get('media', []), next_token=data.get('next_token'), media_size=media_size))
+
+
+@router.get('/spaces/{room_id:path}')
+def space_page(request: Request, room_id: str, cursor: str | None = Query(None, max_length=4096)):
+    templates, allowed = context()
+    if not allowed(request):
+        return RedirectResponse('/login', 303)
+    matrix = MatrixClient()
+    try:
+        root = matrix.get_room(room_id)
+        if root.get('room_type') != 'm.space':
+            raise HTTPException(404, 'Это не пространство Matrix')
+        data = matrix.space_children(room_id, cursor)
+    except MatrixError as exc:
+        raise HTTPException(404 if exc.status_code == 404 else 502, 'Не удалось получить иерархию пространства') from None
+    children = [room for room in data.get('rooms', []) if room.get('room_id') and room['room_id'] != room_id]
+    return templates.TemplateResponse('space.html', dict(request=request, room_id=room_id, root=root,
+        children=children, next_token=data.get('next_batch'), room_url=room_url))

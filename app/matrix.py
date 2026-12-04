@@ -138,3 +138,21 @@ class MatrixClient:
 
     def media_info(self, origin, media_id):
         return self._request("GET", f"/_synapse/admin/v1/media/{quote(origin, safe='')}/{quote(media_id, safe='')}").json()
+
+    def media_statistics(self, since_ms=None):
+        params = {"limit": 20, "order_by": "media_length", "dir": "b"}
+        if since_ms is not None:
+            params["from_ts"] = since_ms
+        return self._request("GET", "/_synapse/admin/v1/statistics/users/media", params=params).json()
+
+    def user_media(self, user_id, cursor=None):
+        params = {"limit": 50}
+        if cursor is not None:
+            params["from"] = cursor
+        return self._request("GET", f"/_synapse/admin/v1/users/{quote(user_id, safe='')}/media", params=params).json()
+
+    def space_children(self, room_id, cursor=None):
+        params = {"limit": 51, "max_depth": 1}
+        if cursor is not None:
+            params["from"] = cursor
+        return self._request("GET", f"/_synapse/admin/v1/rooms/{quote(room_id, safe='')}/hierarchy", params=params).json()
