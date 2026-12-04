@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>Локальные медиа пользователя</h1>
+<p><a href="{{ user_url(user_id) }}">{{ user_id }}</a> · Все даты загрузки</p>
+{% for file in rows %}
+<article><b>{{ file.upload_name or file.media_id }}</b>
+<p>{{ media_size(file.media_length) }} · {{ fmt_time(file.created_ts) }}</p></article>
+{% else %}<p>Файлов нет.</p>{% endfor %}
+{% if next_token is not none %}<a href="{{ request.url.include_query_params(cursor=next_token) }}">Следующая страница</a>{% endif %}
+<p><a href="/media">К сводке медиахранилища</a></p>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>Использование медиахранилища</h1>
+<p>До 20 пользователей по объёму локальных медиа. Период применяется к дате загрузки.</p>
+<nav aria-label="Период загрузки">
+{% for value, label in [(0,'Всё время'),(7,'7 дней'),(30,'30 дней'),(90,'90 дней')] %}
+<a href="/media?days={{ value }}"{% if days == value %} aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+</nav>
+<table><thead><tr><th>Пользователь</th><th>Файлы</th><th>Объём</th></tr></thead><tbody>
+{% for row in rows %}
+<tr><td><a href="{{ user_media_url(row.user_id) }}">{{ row.displayname or row.user_id }}</a>{% if row.displayname %}<br>{{ row.user_id }}{% endif %}</td><td>{{ row.media_count }}</td><td>{{ media_size(row.media_length) }}</td></tr>
+{% else %}<tr><td colspan="3">За этот период данных нет.</td></tr>{% endfor %}
+</tbody></table>
+<p><a href="/diagnostics">К состоянию системы</a></p>
+{% endblock %}
