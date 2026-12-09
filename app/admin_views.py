@@ -31,6 +31,54 @@ def room_url(value):
     return '/rooms/' + quote(value, safe='')
 
 
+def pusher_summary(row):
+    data = row.get('data')
+    url = data.get('url') if isinstance(data, dict) else None
+    gateway = None
+    if isinstance(url, str):
+        try:
+            parsed = urlsplit(url)
+            if parsed.scheme in ('http', 'https'):
+                gateway = parsed.hostname
+        except ValueError:
+            pass
+    return {
+        'app': row.get('app_display_name') or row.get('app_id'),
+        'device': row.get('device_display_name'),
+        'kind': row.get('kind'),
+        'gateway': gateway,
+    }
+
+
+@router.post('/users/{user_id:path}/revoke-device')
+def revoke_device(request: Request, user_id: str,
+                  device_id: str = Form(..., min_length=1, max_length=255),
+                  confirmed: bool = Form(False)):
+    from .main import actor, can, client_ip, confirm_action
+
+    if not can(request, 'users'):
+        raise HTTPException(403, 'Недостаточно прав для управления устройствами')
+    matrix = MatrixClient()
+    try:
+        devices = matrix.user_devices(user_id).get('devices', [])
+        device = next((item for item in devices if item.get('device_id') == device_id), None)
+        if device is None:
+            raise HTTPException(404, 'Устройство не найдено')
+        if not confirmed:
+            label = device.get('display_name') or device_id
+            return confirm_action(request, user_id, 'Завершить сеанс на устройстве',
+                f'{label} ({device_id}). Последнее подключение: {fmt_time(device.get("last_seen_ts"))}.',
+                {'device_id': device_id}, user_url(user_id))
+        matrix.delete_device(user_id, device_id)
+    except MatrixError as exc:
+        raise HTTPException(404 if exc.status_code == 404 else 502,
+                            'Не удалось завершить сеанс устройства') from None
+    with SessionLocal() as db:
+        audit(db, actor(request), 'DEVICE_REVOKED', user_id, client_ip(request), details=device_id)
+        db.commit()
+    return RedirectResponse(user_url(user_id), 303)
+
+
 @router.get('/users/{user_id:path}/details')
 def user_detail(request: Request, user_id: str):
     templates, allowed = context()
@@ -49,6 +97,9 @@ def user_detail(request: Request, user_id: str):
             warnings.append(f'Не удалось получить {name}')
             return fallback
     devices = optional(lambda: m.user_devices(user_id), {}, 'устройства').get('devices', [])
+    push_data = optional(lambda: m.user_pushers(user_id), None, 'push-подключения')
+    raw_pushers = push_data.get('pushers') if isinstance(push_data, dict) else None
+    pushers = [pusher_summary(row) for row in raw_pushers if isinstance(row, dict)] if isinstance(raw_pushers, list) else None
     rooms = optional(lambda: m.user_rooms(user_id), {}, 'комнаты').get('joined_rooms', [])
     sessions = optional(lambda: m.user_sessions(user_id), {}, 'подключения').get('devices', {})
     last_seen = [d.get('last_seen_ts') or 0 for d in devices]
@@ -59,7 +110,7 @@ def user_detail(request: Request, user_id: str):
     with SessionLocal() as db:
         logs = db.scalars(select(AuditLog).where(AuditLog.target == user_id).order_by(desc(AuditLog.ts)).limit(100)).all()
     return templates.TemplateResponse('user_detail.html', dict(request=request, user=user, user_id=user_id,
-        devices=devices, rooms=rooms, sessions=sessions, logs=logs, warnings=warnings,
+        devices=devices, pushers=pushers, rooms=rooms, sessions=sessions, logs=logs, warnings=warnings,
         last_seen=fmt_time(max(last_seen)), fmt_time=fmt_time, room_url=room_url))
 
 

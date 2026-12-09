@@ -240,3 +240,35 @@ def test_recovery_never_recreates_record_without_saved_password(admin, matrix):
     assert row.status == 'ERROR' and row.password_enc is None
     assert 'ручная проверка' in row.error_message
     matrix.create_user.assert_not_called()
+
+
+def test_push_diagnostics_hides_keys_and_gateway_url(admin, matrix):
+    matrix.user_pushers.return_value = {'pushers': [{
+        'app_display_name': 'Element X', 'device_display_name': 'Phone',
+        'kind': 'http', 'pushkey': 'private-pushkey',
+        'data': {'url': 'https://push.example/secret-path?token=hidden-value'},
+    }]}
+    response = admin.get('/users/' + UID + '/details')
+    assert response.status_code == 200
+    assert 'Element X' in response.text and 'push.example' in response.text
+    for secret in ('private-pushkey', 'secret-path', 'hidden-value'):
+        assert secret not in response.text
+
+
+def test_revoke_only_selected_device_after_confirmation(admin, matrix):
+    matrix.user_devices.return_value = {'devices': [
+        {'device_id': 'ABC', 'display_name': 'Phone'}, {'device_id': 'DEF', 'display_name': 'Laptop'},
+    ]}
+    url = '/users/' + UID + '/revoke-device'
+    confirm = admin.post(url, data={'device_id': 'ABC'})
+    assert confirm.status_code == 200 and 'Phone (ABC)' in confirm.text
+    matrix.delete_device.assert_not_called()
+    missing = admin.post(url, data={'device_id': 'other', 'confirmed': 'true'})
+    assert missing.status_code == 404
+    matrix.delete_device.assert_not_called()
+    response = admin.post(url, data={'device_id': 'ABC', 'confirmed': 'true'}, follow_redirects=False)
+    assert response.status_code == 303
+    matrix.delete_device.assert_called_once_with(UID, 'ABC')
+    with SessionLocal() as db:
+        row = db.query(AuditLog).filter_by(action='DEVICE_REVOKED').one()
+        assert row.target == UID and row.details == 'ABC'
