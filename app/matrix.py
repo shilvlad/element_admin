@@ -156,3 +156,10 @@ class MatrixClient:
         if cursor is not None:
             params["from"] = cursor
         return self._request("GET", f"/_synapse/admin/v1/rooms/{quote(room_id, safe='')}/hierarchy", params=params).json()
+
+    def user_pushers(self, user_id):
+        return self._request("GET", f"/_synapse/admin/v1/users/{quote(user_id, safe='')}/pushers").json()
+
+    def delete_device(self, user_id, device_id):
+        path = f"/_synapse/admin/v2/users/{quote(user_id, safe='')}/devices/{quote(device_id, safe='')}"
+        self._request("DELETE", path)

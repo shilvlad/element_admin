@@ -9,7 +9,29 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
 <button type="submit">Пригласить в Global</button>
 </form>{% endif %}
-<h2>Устройства</h2>{% for d in devices %}<article>{{ d.display_name or d.device_id }} — {{ d.device_id }} — {{ d.last_seen_ip or 'IP неизвестен' }} — {{ fmt_time(d.last_seen_ts) }}</article>{% else %}<p>Устройств нет или данные недоступны.</p>{% endfor %}
+<h2>Устройства</h2>
+{% for d in devices %}
+<article>{{ d.display_name or d.device_id }} — {{ d.device_id }} — {{ d.last_seen_ip or 'IP неизвестен' }} — {{ fmt_time(d.last_seen_ts) }}
+{% if can(request, 'users') %}
+<form method="post" action="{{ user_url(user_id).rsplit('/', 1)[0] }}/revoke-device">
+<input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+<input type="hidden" name="device_id" value="{{ d.device_id }}">
+<button type="submit" class="danger">Завершить сеанс</button>
+</form>
+{% endif %}
+</article>
+{% else %}<p>Устройств нет или данные недоступны.</p>{% endfor %}
+<h2>Push-подключения</h2>
+{% if pushers is none %}
+<p>Данные недоступны.</p>
+{% elif not pushers %}
+<p>Нет зарегистрированных push-подключений.</p>
+{% else %}
+<p>Зарегистрировано: {{ pushers|length }}. Доставка уведомлений не проверялась.</p>
+{% for p in pushers %}
+<article>{{ p.app or 'Приложение неизвестно' }} · {{ p.device or 'Устройство неизвестно' }} · {{ p.kind or 'Тип неизвестен' }} · {{ p.gateway or 'Домен не указан' }}</article>
+{% endfor %}
+{% endif %}
 <h2>Подключения</h2>{% for device in sessions.values() %}{% for session in device.sessions or [] %}{% for c in session.connections or [] %}<p>{{ c.ip }} — {{ c.user_agent }} — {{ fmt_time(c.last_seen) }}</p>{% endfor %}{% endfor %}{% endfor %}
 <h2>Комнаты</h2>{% for room in rooms %}<p><a href="{{ room_url(room) }}">{{ room }}</a></p>{% else %}<p>Комнат нет или данные недоступны.</p>{% endfor %}
 <h2>Действия администратора (последние 100)</h2>{% for log in logs %}<p>{{ log.ts }} — {{ log.actor }} — {{ log.action }} — {{ log.details }}</p>{% else %}<p>Действий нет.</p>{% endfor %}
