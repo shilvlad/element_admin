@@ -163,3 +163,7 @@ class MatrixClient:
     def delete_device(self, user_id, device_id):
         path = f"/_synapse/admin/v2/users/{quote(user_id, safe='')}/devices/{quote(device_id, safe='')}"
         self._request("DELETE", path)
+
+    def set_room_directory_visibility(self, room_id, visibility):
+        path = f"/_matrix/client/v3/directory/list/room/{quote(room_id, safe='')}"
+        self._request("PUT", path, json={"visibility": visibility})
