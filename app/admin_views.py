@@ -80,6 +80,20 @@ def revoke_device(request: Request, user_id: str,
     return RedirectResponse(user_url(user_id), 303)
 
 
+def room_title(room, room_id, members=()):
+    for value in (room.get('name'), room.get('canonical_alias')):
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    if members and len(members) <= 3:
+        return ', '.join(members)
+    return f'Комната без названия · {room_id[1:9]}'
+
+
+def can_publish_room(room):
+    members = room.get('joined_members')
+    return room.get('join_rules') == 'public' and type(members) is int and members >= 3
+
+
 @router.get('/users/{user_id:path}/details')
 def user_detail(request: Request, user_id: str):
     templates, allowed = context()
@@ -128,8 +142,8 @@ def rooms_page(request: Request, q: str = '', offset: str = '0'):
             400: 'Synapse отклонил параметры поиска. Очистите поиск и повторите запрос.',
         }.get(exc.status_code, 'Не удалось получить список комнат. Проверьте доступность Synapse.')
         return templates.TemplateResponse('rooms.html', dict(request=request, data={}, q=q,
-            room_url=room_url, error=message), status_code=502)
-    return templates.TemplateResponse('rooms.html', dict(request=request, data=data, q=q, room_url=room_url))
+            room_url=room_url, room_title=room_title, error=message), status_code=502)
+    return templates.TemplateResponse('rooms.html', dict(request=request, data=data, q=q, room_url=room_url, room_title=room_title))
 
 
 @router.get('/rooms/{room_id:path}/media')
@@ -193,7 +207,8 @@ def room_detail(request: Request, room_id: str):
     except MatrixError as exc:
         raise HTTPException(404 if exc.status_code == 404 else 502, 'Не удалось получить комнату')
     return templates.TemplateResponse('room_detail.html', dict(request=request, room=room, members=members,
-        room_id=room_id, user_url=user_url, room_url=room_url))
+        room_id=room_id, user_url=user_url, room_url=room_url,
+        title=room_title(room, room_id, members), publish_allowed=can_publish_room(room)))
 
 
 def media_size(value):
@@ -255,7 +270,7 @@ def space_page(request: Request, room_id: str, cursor: str | None = Query(None, 
         raise HTTPException(404 if exc.status_code == 404 else 502, 'Не удалось получить иерархию пространства') from None
     children = [room for room in data.get('rooms', []) if room.get('room_id') and room['room_id'] != room_id]
     return templates.TemplateResponse('space.html', dict(request=request, room_id=room_id, root=root,
-        children=children, next_token=data.get('next_batch'), room_url=room_url))
+        children=children, next_token=data.get('next_batch'), room_url=room_url, room_title=room_title))
 
 
 @router.post('/rooms/{room_id:path}/visibility')
@@ -275,6 +290,8 @@ def room_visibility(request: Request, room_id: str,
             raise HTTPException(502, 'Synapse не сообщил статус публикации комнаты')
         if current == (visibility == 'public'):
             return RedirectResponse(destination, 303)
+        if visibility == 'public' and not can_publish_room(room):
+            raise HTTPException(403, 'Публикация доступна только комнатам с публичным вступлением и минимум тремя участниками')
         if not confirmed:
             publishing = visibility == 'public'
             return confirm_action(request, room_id,

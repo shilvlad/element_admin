@@ -1,13 +1,13 @@
 {% extends 'base.html' %}{% block content %}
-<h1>{{ room.name or room_id }}</h1><p>{{ room_id }}</p><p>{{ room.topic or '' }}</p>
+<h1>{{ title }}</h1><p>{{ room_id }}</p><p>{{ room.topic or '' }}</p>
 <h2>Публичный каталог</h2>
 {% if room.public is sameas true or room.public is sameas false %}
 <p>{{ "Опубликована" if room.public else "Скрыта" }}</p>
-{% if can(request, "users") %}<form method="post" action="{{ room_url(room_id) }}/visibility">
+{% if can(request, "users") and (room.public or publish_allowed) %}<form method="post" action="{{ room_url(room_id) }}/visibility">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
 <input type="hidden" name="visibility" value="{{ "private" if room.public else "public" }}">
 <button type="submit">{{ "Скрыть из каталога" if room.public else "Опубликовать в каталоге" }}</button>
-</form>{% endif %}
+</form>{% elif can(request, "users") %}<p>Для публикации нужно публичное вступление и минимум три участника.</p>{% endif %}
 {% else %}<p>Статус неизвестен.</p>{% endif %}
 {% if room.room_type == "m.space" %}<p><a href="/spaces/{{ room_id|urlencode }}">Иерархия пространства</a></p>{% endif %}
 <p>Шифрование: {{ 'включено' if room.encryption else 'выключено' }}</p>

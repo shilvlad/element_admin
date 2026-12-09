@@ -275,7 +275,7 @@ def test_revoke_only_selected_device_after_confirmation(admin, matrix):
 
 
 def test_room_directory_changes_only_after_confirmation(admin, matrix):
-    matrix.get_room.return_value = {'public': False}
+    matrix.get_room.return_value = {'public': False, 'join_rules': 'public', 'joined_members': 3}
     path = '/rooms/' + ROOM + '/visibility'
     assert 'Опубликовать в каталоге' in admin.get('/rooms/' + ROOM).text
     response = admin.post(path, data={'visibility': 'public'})
@@ -297,3 +297,15 @@ def test_room_directory_denial_redacts_upstream_error(admin, matrix):
     assert 'token-secret' not in response.text
     with SessionLocal() as db:
         assert db.query(AuditLog).filter_by(action='ROOM_DIRECTORY_VISIBILITY').count() == 0
+
+
+def test_private_room_cannot_be_published(admin, matrix):
+    matrix.get_room.return_value = {'public': False, 'join_rules': 'invite', 'joined_members': 2,
+                                    'canonical_alias': '#small:example.invalid'}
+    detail = admin.get('/rooms/' + ROOM)
+    assert '<h1>#small:example.invalid</h1>' in detail.text
+    assert 'Опубликовать в каталоге' not in detail.text
+    response = admin.post('/rooms/' + ROOM + '/visibility',
+                          data={'visibility': 'public', 'confirmed': 'true'})
+    assert response.status_code == 403
+    matrix.set_room_directory_visibility.assert_not_called()
