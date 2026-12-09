@@ -272,3 +272,28 @@ def test_revoke_only_selected_device_after_confirmation(admin, matrix):
     with SessionLocal() as db:
         row = db.query(AuditLog).filter_by(action='DEVICE_REVOKED').one()
         assert row.target == UID and row.details == 'ABC'
+
+
+def test_room_directory_changes_only_after_confirmation(admin, matrix):
+    matrix.get_room.return_value = {'public': False}
+    path = '/rooms/' + ROOM + '/visibility'
+    assert 'Опубликовать в каталоге' in admin.get('/rooms/' + ROOM).text
+    response = admin.post(path, data={'visibility': 'public'})
+    assert 'Подтвердить' in response.text
+    matrix.set_room_directory_visibility.assert_not_called()
+    response = admin.post(path, data={'visibility': 'public', 'confirmed': 'true'}, follow_redirects=False)
+    assert response.status_code == 303
+    matrix.set_room_directory_visibility.assert_called_once_with(ROOM, 'public')
+    with SessionLocal() as db:
+        row = db.query(AuditLog).filter_by(action='ROOM_DIRECTORY_VISIBILITY').one()
+        assert row.target == ROOM and row.details == 'private → public'
+
+
+def test_room_directory_denial_redacts_upstream_error(admin, matrix):
+    matrix.get_room.return_value = {'public': True}
+    matrix.set_room_directory_visibility.side_effect = MatrixError('token-secret', 403)
+    response = admin.post('/rooms/' + ROOM + '/visibility', data={'visibility': 'private', 'confirmed': 'true'})
+    assert response.status_code == 403
+    assert 'token-secret' not in response.text
+    with SessionLocal() as db:
+        assert db.query(AuditLog).filter_by(action='ROOM_DIRECTORY_VISIBILITY').count() == 0

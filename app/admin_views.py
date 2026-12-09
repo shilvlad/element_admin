@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 
@@ -255,3 +256,39 @@ def space_page(request: Request, room_id: str, cursor: str | None = Query(None, 
     children = [room for room in data.get('rooms', []) if room.get('room_id') and room['room_id'] != room_id]
     return templates.TemplateResponse('space.html', dict(request=request, room_id=room_id, root=root,
         children=children, next_token=data.get('next_batch'), room_url=room_url))
+
+
+@router.post('/rooms/{room_id:path}/visibility')
+def room_visibility(request: Request, room_id: str,
+                    visibility: Literal['public', 'private'] = Form(...),
+                    confirmed: bool = Form(False)):
+    from .main import actor, can, client_ip, confirm_action
+
+    if not can(request, 'users'):
+        raise HTTPException(403, 'Недостаточно прав для управления комнатой')
+    matrix = MatrixClient()
+    destination = room_url(room_id)
+    try:
+        room = matrix.get_room(room_id)
+        current = room.get('public')
+        if not isinstance(current, bool):
+            raise HTTPException(502, 'Synapse не сообщил статус публикации комнаты')
+        if current == (visibility == 'public'):
+            return RedirectResponse(destination, 303)
+        if not confirmed:
+            publishing = visibility == 'public'
+            return confirm_action(request, room_id,
+                'Опубликовать комнату в каталоге' if publishing else 'Скрыть комнату из каталога',
+                'Изменится только видимость в каталоге. Правила вступления и доступ к истории останутся прежними.',
+                {'visibility': visibility}, destination)
+        matrix.set_room_directory_visibility(room_id, visibility)
+    except MatrixError as exc:
+        if exc.status_code == 403:
+            raise HTTPException(403, 'Synapse запретил изменение каталога. Проверьте права токена и правила публикации.') from None
+        raise HTTPException(404 if exc.status_code == 404 else 502,
+                            'Не удалось изменить видимость комнаты') from None
+    with SessionLocal() as db:
+        audit(db, actor(request), 'ROOM_DIRECTORY_VISIBILITY', room_id, client_ip(request),
+              f"{'public' if current else 'private'} → {visibility}")
+        db.commit()
+    return RedirectResponse(destination, 303)
