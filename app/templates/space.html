@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
 {% block content %}
-<h1>{{ root.name or room_id }}</h1>
+<h1>{{ room_title(root, room_id) }}</h1>
 <p><a href="{{ room_url(room_id) }}">Карточка пространства</a> · <a href="/rooms">Все комнаты</a></p>
 <h2>Комнаты и пространства внутри</h2>
 {% for child in children %}
 <article>
 <b>{{ 'Пространство' if child.room_type == 'm.space' else 'Комната' }}</b>
-<p><a href="{{ room_url(child.room_id) }}">{{ child.name or child.room_id }}</a></p>
+<p><a href="{{ room_url(child.room_id) }}">{{ room_title(child, child.room_id) }}</a></p>
 {% if child.room_type == 'm.space' %}<a href="/spaces/{{ child.room_id|urlencode }}">Открыть вложенное пространство</a>{% endif %}
 </article>
 {% else %}<p>На этом уровне нет дочерних комнат, известных Synapse.</p>{% endfor %}
