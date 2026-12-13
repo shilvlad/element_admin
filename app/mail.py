@@ -1,3 +1,4 @@
+from contextlib import suppress
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -99,3 +100,40 @@ def send_approval_notice(address, user_id, key):
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password)
         smtp.send_message(msg)
+
+
+def send_test_notice(address):
+    """Return a safe diagnostic stage, or None once SMTP accepts the message."""
+    msg = EmailMessage()
+    msg["Subject"] = "Проверка почты element-admin"
+    msg["To"] = address
+    msg.set_content("Тестовое письмо отправлено из настроек element-admin.")
+    try:
+        msg["From"] = sender_address()
+    except ValueError:
+        return "configuration"
+
+    smtp = None
+    stage = "connection"
+    try:
+        smtp = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10)
+        if settings.smtp_starttls:
+            stage = "starttls"
+            smtp.starttls(context=ssl.create_default_context())
+        if settings.smtp_user:
+            stage = "authentication"
+            smtp.login(settings.smtp_user, settings.smtp_password)
+        stage = "submission"
+        if smtp.send_message(msg):
+            return "recipient"
+    except smtplib.SMTPRecipientsRefused:
+        return "recipient"
+    except (smtplib.SMTPServerDisconnected, TimeoutError):
+        return "uncertain" if stage == "submission" else stage
+    except (OSError, ValueError):
+        return stage
+    finally:
+        if smtp is not None:
+            with suppress(OSError):
+                smtp.close()
+    return None

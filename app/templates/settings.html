@@ -36,6 +36,16 @@
     <p>Отправлять письмо при поступлении заявки. На отправку новых паролей при сбросе эта настройка не влияет.</p>
     <button>Сохранить</button>
 </form>
+<h2>Проверка SMTP</h2>
+<form method="post" action="/settings/email/test">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <label>Адрес получателя <input type="email" name="address" value="{{ smtp_test.address if smtp_test else admin_email }}" maxlength="254" required></label>
+    <button>Отправить тестовое письмо</button>
+</form>
+{% if smtp_test %}
+{% if smtp_test.error %}<p role="alert">{{ smtp_test.error }}</p>
+{% else %}<p role="status">SMTP принял письмо для {{ smtp_test.address }}. Проверьте входящие и папку «Спам».</p>{% endif %}
+{% endif %}
 <h2>Уведомления о новых заявках в Matrix</h2>
 <p>Отправитель: {{ sender }}</p>
 <form method="post" action="/settings" class="notification-settings">
