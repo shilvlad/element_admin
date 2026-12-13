@@ -82,7 +82,7 @@ def test_build_page_and_badge_are_admin_only(client, monkeypatch):
     assert "abcdef0123456789" in response.text
     assert "abcdef01" in response.text
     assert "2026-11-18T00:00:00Z" in response.text
-    assert "Назначение ответственных по жалобам" in response.text
+    assert "Доступность версий для обновления Synapse" in response.text
 
 
 def test_unknown_build_is_honest(client, monkeypatch):
@@ -125,3 +125,17 @@ def test_global_filter_and_invite_recheck(client, matrix, monkeypatch):
     assert "Не удалось сверить Global" in page.text
     assert "/invite-global" not in page.text
     assert "private-token" not in page.text
+
+
+def test_upgrade_hides_empty_selector_and_offers_only_newer_versions(client, monkeypatch):
+    login(client, monkeypatch)
+    status = {"current": "1.164.2", "job": {"status": "IDLE"}, "allowed_versions": []}
+    monkeypatch.setattr("app.host_operations.host_call", lambda *_: status)
+    page = client.get("/host-operations")
+    assert "/etc/element-admin-host.json" in page.text
+    assert 'name="version"' not in page.text
+    status["allowed_versions"] = ["1.164.2", "1.164.10", "1.163.0", "1.165.0rc1"]
+    page = client.get("/host-operations")
+    assert 'value="1.164.10"' in page.text
+    for version in ("1.164.2", "1.163.0", "1.165.0rc1"):
+        assert f'value="{version}"' not in page.text

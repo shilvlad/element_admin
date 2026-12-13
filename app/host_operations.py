@@ -1,3 +1,5 @@
+import re
+
 import httpx
 from fastapi import APIRouter,Form,HTTPException,Request
 from fastapi.responses import RedirectResponse
@@ -17,12 +19,40 @@ def host_call(method,path,payload=None):
     except (httpx.HTTPError,ValueError): raise HTTPException(503,'Служба обновления на хосте не подключена') from None
 
 
+def stable_version(value):
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+        return tuple(map(int, value.split(".")))
+    return None
+
+
+def upgrade_options(status):
+    allowed = status.get("allowed_versions") or []
+    if not allowed:
+        return [], "На хосте пока не разрешена ни одна версия. Добавьте проверенную версию в allowed_versions файла /etc/element-admin-host.json."
+    current = stable_version(status.get("current"))
+    if current is None:
+        return [], "Служба не смогла определить установленную стабильную версию Synapse."
+    versions = sorted({version for version in allowed
+                       if stable_version(version) is not None and stable_version(version) > current},
+                      key=stable_version, reverse=True)
+    if not versions:
+        return [], "Среди разрешённых на хосте версий нет версии новее установленной."
+    if status.get("job", {}).get("status") in ("RUNNING", "RECOVERY_REQUIRED"):
+        return [], "Выбор версии будет доступен после завершения операции или восстановления."
+    return versions, None
+
+
 @router.get('/host-operations')
-def page(request:Request):
+def page(request: Request):
     from .main import templates
-    try: status=host_call('GET','/status');error=None
-    except HTTPException as exc: status={};error=exc.detail
-    return templates.TemplateResponse('host_operations.html',dict(request=request,status=status,error=error))
+
+    try:
+        status = host_call('GET', '/status')
+    except HTTPException as exc:
+        return templates.TemplateResponse('host_operations.html', dict(request=request, error=exc.detail))
+    versions, unavailable = upgrade_options(status)
+    return templates.TemplateResponse('host_operations.html', dict(
+        request=request, status=status, versions=versions, unavailable=unavailable))
 
 
 @router.post('/host-operations/upgrade')
