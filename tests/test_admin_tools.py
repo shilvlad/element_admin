@@ -309,3 +309,22 @@ def test_private_room_cannot_be_published(admin, matrix):
                           data={'visibility': 'public', 'confirmed': 'true'})
     assert response.status_code == 403
     matrix.set_room_directory_visibility.assert_not_called()
+
+
+def test_report_review_and_close(admin, matrix, monkeypatch):
+    monkeypatch.setattr("app.reports.MatrixClient", lambda: matrix)
+    row = {'id': 42, 'room_id': ROOM, 'event_id': '$event', 'reason': '<reason>', 'received_ts': 1000}
+    matrix.event_reports.return_value = {'event_reports': [row]}
+    matrix.event_report.return_value = row
+    assert 'Жалоба №42' in admin.get('/reports?status=new').text
+    page = admin.get('/reports/42')
+    assert '&lt;reason&gt;' in page.text and 'matrix.to' in page.text
+    for decision in ('review', 'close'):
+        response = admin.post('/reports/42', data={'decision': decision, 'comment': 'Проверено'},
+                              follow_redirects=False)
+        assert response.status_code == 303
+    assert 'Жалоба №42' not in admin.get('/reports?status=new').text
+    assert 'Жалоба №42' in admin.get('/reports?status=reviewed').text
+    assert admin.post('/reports/42', data={'decision': 'close', 'comment': 'Повтор'}).status_code == 409
+    with SessionLocal() as db:
+        assert db.query(AuditLog).filter_by(target='report:42').count() == 2

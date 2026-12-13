@@ -12,6 +12,7 @@
 {% if admin_layout %}
 {% set path = request.url.path %}
 {% set sections = [('/', 'Главная'), ('/requests', 'Заявки'), ('/users', 'Пользователи'), ('/rooms', 'Комнаты'), ('/audit', 'Аудит'), ('/diagnostics', 'Состояние'), ('/settings', 'Настройки'), ('/admins', 'Администраторы'), ('/backups', 'Копии'), ('/deliveries', 'Доставка'), ('/host-operations', 'Обновление сервера'), ('/about', 'О сборке')] %}
+{% if can(request, 'requests') %}{% set sections = sections + [('/reports', 'Жалобы')] %}{% endif %}
 <aside class="sidebar">
 <a class="brand" href="/">element<span>admin</span></a>
 <p class="nav-caption">УПРАВЛЕНИЕ MATRIX</p>

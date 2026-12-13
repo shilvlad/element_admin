@@ -167,3 +167,10 @@ class MatrixClient:
     def set_room_directory_visibility(self, room_id, visibility):
         path = f"/_matrix/client/v3/directory/list/room/{quote(room_id, safe='')}"
         self._request("PUT", path, json={"visibility": visibility})
+
+    def event_reports(self, offset):
+        return self._request("GET", "/_synapse/admin/v1/event_reports",
+                             params={"from": offset, "limit": 50, "dir": "b"}).json()
+
+    def event_report(self, report_id):
+        return self._request("GET", f"/_synapse/admin/v1/event_reports/{report_id}").json()

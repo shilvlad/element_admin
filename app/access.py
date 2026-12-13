@@ -53,7 +53,8 @@ def allowed(request):
     if current is None: return RedirectResponse('/login',303)
     if path=='/logout': return
     required='read'
-    if path.startswith(('/settings','/admins','/backups','/deliveries','/host-operations')): required='admin'
+    if path == '/reports' or path.startswith('/reports/'): required='requests'
+    elif path.startswith(('/settings','/admins','/backups','/deliveries','/host-operations')): required='admin'
     elif request.method not in ('GET','HEAD'):
         if path.startswith('/requests/'): required='requests'
         elif path.startswith(('/users/','/rooms/')): required='users'
