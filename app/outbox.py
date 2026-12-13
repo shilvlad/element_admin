@@ -42,6 +42,9 @@ def deliver(row,payload):
     elif row.channel=='password':
         # Retire pending legacy deliveries without sending their passwords.
         return False
+    elif row.channel=='approval':
+        from .mail import send_approval_notice
+        send_approval_notice(row.recipient, payload['user_id'], row.key)
     elif row.channel=='health':
         from .mail import send_health_notice
         send_health_notice(row.recipient, payload['message'])
@@ -105,13 +108,21 @@ def page(request: Request):
     return templates.TemplateResponse('deliveries.html',dict(request=request,rows=rows))
 
 
+def requeue(db, delivery_id, actor):
+    changed = db.execute(update(Delivery).where(
+        Delivery.id == delivery_id, Delivery.status.in_(('ERROR', 'FAILED', 'UNCERTAIN')),
+        Delivery.expires_at > int(time.time()), Delivery.payload_enc.is_not(None)
+    ).values(status='PENDING', next_attempt=0, attempts=0, error=''))
+    if not changed.rowcount:
+        raise HTTPException(409, 'Доставка недоступна для повтора')
+    audit(db, actor, 'DELIVERY_RETRY', str(delivery_id))
+    db.commit()
+
+
 @router.post('/deliveries/{id}/retry')
 def retry(request: Request,id:int):
     from .guards import consume_limit
     consume_limit('delivery-retry:'+request.session['username'],10,60)
     with SessionLocal() as db:
-        changed=db.execute(update(Delivery).where(Delivery.id==id,Delivery.status.in_(('ERROR','FAILED','UNCERTAIN')),Delivery.expires_at>int(time.time()),Delivery.payload_enc.is_not(None)).values(status='PENDING',next_attempt=0,attempts=0))
-        if not changed.rowcount: raise HTTPException(409,'Доставка уже выполнена, выполняется или срок истёк')
-        audit(db,request.session['username'],'DELIVERY_RETRY',str(id))
-        db.commit()
+        requeue(db, id, request.session['username'])
     return RedirectResponse('/deliveries',303)
