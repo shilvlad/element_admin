@@ -82,7 +82,7 @@ def test_build_page_and_badge_are_admin_only(client, monkeypatch):
     assert "abcdef0123456789" in response.text
     assert "abcdef01" in response.text
     assert "2026-11-18T00:00:00Z" in response.text
-    assert "повтор шагов одобрения заявки" in response.text
+    assert "Сверка участников Global" in response.text
 
 
 def test_unknown_build_is_honest(client, monkeypatch):
@@ -102,3 +102,26 @@ def test_users_show_invite_only_for_active_accounts(client, matrix, monkeypatch)
     assert response.status_code == 200
     assert "/users/" + quote(UID, safe="") + "/invite-global" in response.text
     assert "/users/" + quote("@old:example.invalid", safe="") + "/invite-global" not in response.text
+
+
+def test_global_filter_and_invite_recheck(client, matrix, monkeypatch):
+    login(client, monkeypatch)
+    domain = settings.matrix_server_name
+    joined, invited, missing, banned = (f"@{name}:{domain}" for name in
+                                         ("joined", "invited", "missing", "banned"))
+    matrix.list_users.return_value = {"users": [
+        {"name": uid, "deactivated": False} for uid in (joined, invited, missing, banned)]}
+    matrix.room_membership.return_value = {joined: "join", invited: "invite", banned: "ban"}
+    page = client.get("/users?global_filter=missing")
+    assert missing in page.text
+    assert all(uid not in page.text for uid in (joined, invited, banned))
+    assert 'name="reconcile"' in page.text
+    path = "/users/" + quote(missing, safe="") + "/invite-global"
+    matrix.room_membership.return_value[missing] = "invite"
+    assert "уже ожидает принятия" in client.post(path, data={"reconcile": "true"}).text
+    matrix.invite_to_room.assert_not_called()
+    matrix.room_membership.side_effect = MatrixError("private-token")
+    page = client.get("/users?global_filter=all")
+    assert "Не удалось сверить Global" in page.text
+    assert "/invite-global" not in page.text
+    assert "private-token" not in page.text

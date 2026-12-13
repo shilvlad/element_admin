@@ -373,12 +373,24 @@ def reject(request: Request, rid: int, reason: str = Form("")):
             audit(db,actor(request),"REJECT_REGISTRATION",f"request:{rid}",client_ip(request),reason); db.commit()
     return RedirectResponse("/requests",303)
 
+def global_status(members, user_id):
+    return {"join": "joined", "invite": "invited", "ban": "banned",
+            "knock": "knocked", "leave": "missing", None: "missing"}.get(
+                members.get(user_id), "unknown")
+
+
+def local_user(user_id):
+    return user_id.startswith("@") and user_id.partition(":")[2] == settings.matrix_server_name
+
+
 @app.get("/users")
 def users_page(request: Request, q: str = "", status: Literal["active", "deactivated", "all"] = "active",
-               page: int = Query(1, ge=1)):
+               page: int = Query(1, ge=1),
+               global_filter: Literal["off", "all", "joined", "invited", "missing"] = "off"):
     if not admin_required(request): return login_redirect()
+    matrix = MatrixClient()
     try:
-        data = MatrixClient().list_users(include_deactivated=status != "active").get("users", [])
+        data = matrix.list_users(include_deactivated=status != "active").get("users", [])
     except MatrixError:
         return templates.TemplateResponse("users.html", {"request": request, "users": [], "q": q,
             "status": status, "page": 1, "pages": 1, "total": 0,
@@ -389,11 +401,24 @@ def users_page(request: Request, q: str = "", status: Literal["active", "deactiv
         query = q.strip().casefold()
         data = [u for u in data if query in u.get("name", "").casefold()
                 or query in (u.get("displayname") or "").casefold()]
+    membership = {}
+    membership_error = None
+    if global_filter != "off":
+        try:
+            members = matrix.room_membership(settings.global_room_id)
+        except MatrixError:
+            membership_error = "Не удалось сверить Global. Проверьте, что владелец токена панели состоит в комнате."
+        else:
+            membership = {u["name"]: global_status(members, u["name"]) for u in data
+                          if local_user(u["name"])}
+        if global_filter != "all":
+            data = [u for u in data if membership.get(u["name"]) == global_filter]
     total = len(data)
     pages = max(1, (total + 49) // 50)
     page = min(page, pages)
     return templates.TemplateResponse("users.html", {"request": request, "users": data[(page-1)*50:page*50],
-        "q": q, "status": status, "page": page, "pages": pages, "total": total})
+        "q": q, "status": status, "page": page, "pages": pages, "total": total,
+        "global_filter": global_filter, "membership": membership, "membership_error": membership_error})
 
 @app.post("/users/{user_id:path}/reset_password", include_in_schema=False)
 @app.post("/users/{user_id:path}/password")
@@ -490,7 +515,7 @@ def about(request: Request):
 
 
 @app.post("/users/{user_id:path}/invite-global")
-def invite_global(request: Request, user_id: str):
+def invite_global(request: Request, user_id: str, reconcile: bool = Form(False)):
     if not admin_required(request): return login_redirect()
     matrix = MatrixClient()
     code = 200
@@ -500,9 +525,18 @@ def invite_global(request: Request, user_id: str):
         if user.get("deactivated"):
             return templates.TemplateResponse("result.html", {"request": request,
                 "message": "Сначала активируйте учётную запись."}, status_code=400)
-        rooms = matrix.user_rooms(user_id).get("joined_rooms", [])
-        if settings.global_room_id in rooms:
-            message = f"{user_id} уже состоит в Global."
+        if reconcile:
+            if not local_user(user_id):
+                return templates.TemplateResponse("result.html", {"request": request,
+                    "message": "Сверка Global доступна для локальных пользователей."}, status_code=400)
+            membership = global_status(matrix.room_membership(settings.global_room_id), user_id)
+        else:
+            rooms = matrix.user_rooms(user_id).get("joined_rooms", [])
+            membership = "joined" if settings.global_room_id in rooms else "missing"
+        if membership != "missing":
+            message = {"joined": f"{user_id} уже состоит в Global.",
+                       "invited": f"Приглашение для {user_id} уже ожидает принятия."}.get(
+                           membership, "Текущий статус пользователя не позволяет отправить приглашение.")
             action = "INVITE_GLOBAL_SKIPPED"
         else:
             matrix.invite_to_room(settings.global_room_id, user_id, actor(request))

@@ -107,6 +107,21 @@ class MatrixClient:
         if r.status_code >= 400:
             raise MatrixError(f"Matrix invite HTTP {r.status_code}",r.status_code)
 
+    def room_membership(self, room_id):
+        path = f"/_matrix/client/v3/rooms/{quote(room_id, safe='')}/members"
+        joined = self._request("GET", "/_matrix/client/v3/joined_rooms").json()
+        if room_id not in joined.get("joined_rooms", []):
+            raise MatrixError("Токен панели не состоит в комнате")
+        data = self._request("GET", path).json()
+        events = data.get("chunk")
+        if not isinstance(events, list):
+            raise MatrixError("Неполный ответ о составе комнаты")
+        return {
+            event["state_key"]: event["content"]["membership"]
+            for event in events
+            if event.get("type") == "m.room.member"
+        }
+
     def room_health(self):
         # Admin API does not expose a generic "room exists" check with this token.
         # A real client token is required for membership/invite operations.
