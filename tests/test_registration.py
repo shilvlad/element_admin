@@ -241,3 +241,32 @@ def test_account_created_between_submission_and_approval_is_not_updated(client, 
     client.post(f"/requests/{rid}/approve")
     assert latest().status == "ERROR"
     assert calls == ["GET"]
+
+
+def test_approval_email_can_retry_independently(client, matrix, monkeypatch):
+    from app.db import Delivery
+    from app.outbox import process_due
+
+    monkeypatch.setattr(settings, "smtp_from", "matrix@example.com")
+    send = Mock(side_effect=RuntimeError("SMTP error"))
+    monkeypatch.setattr("app.mail.send_approval_notice", send)
+    submit(client)
+    rid = latest().id
+    key = f"approval-email:{rid}"
+    login(client, monkeypatch)
+    client.post(f"/requests/{rid}/approve")
+    process_due(only_key=key)
+    page = client.get("/requests?status=problems").text
+    assert "Повторить отправку письма" in page
+    assert "Повторить приглашение" not in page
+    with SessionLocal() as db:
+        message = db.query(Delivery).filter_by(key=key).one()
+        assert PASSWORD not in decrypt_secret(message.payload_enc)
+    assert client.post(f"/requests/{rid}/email").status_code == 200
+    send.side_effect = None
+    process_due(only_key=key)
+    assert "Принято SMTP" in client.get("/requests?status=all").text
+    assert client.post(f"/requests/{rid}/email").status_code == 409
+    assert send.call_count == 2
+    matrix.create_user.assert_called_once()
+    matrix.invite_to_room.assert_called_once()

@@ -81,3 +81,21 @@ def send_health_notice(address, message):
         if settings.smtp_user:
             smtp.login(settings.smtp_user, settings.smtp_password)
         smtp.send_message(msg)
+
+
+def send_approval_notice(address, user_id, key):
+    import hashlib
+
+    msg = EmailMessage()
+    msg['Subject'] = 'Заявка Matrix одобрена'
+    msg['From'] = sender_address()
+    msg['To'] = address
+    msg['Message-ID'] = '<' + hashlib.sha256(f'{settings.app_base_url}:{key}'.encode()).hexdigest() + '@element-admin.local>'
+    msg.set_content(f'Учётная запись: {user_id}\nСервер: {settings.matrix_homeserver}\n'
+                    'Для входа используйте пароль, который указали при регистрации.')
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
+        if settings.smtp_starttls:
+            smtp.starttls(context=ssl.create_default_context())
+        if settings.smtp_user:
+            smtp.login(settings.smtp_user, settings.smtp_password)
+        smtp.send_message(msg)

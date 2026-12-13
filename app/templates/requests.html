@@ -19,6 +19,17 @@
     <p class="error">{{r.error_message}}</p>
     {% endif %}
 
+    {% set delivery = deliveries.get(r.id) %}
+    {% if r.status == 'APPROVED' %}
+    <p>Учётная запись создана.</p>
+    {% if delivery %}
+    <p>Письмо заявителю · {{ {'PENDING': 'В очереди', 'SENDING': 'Отправляется', 'SENT': 'Принято SMTP', 'ERROR': 'Ошибка отправки', 'FAILED': 'Ошибка отправки', 'UNCERTAIN': 'Результат неизвестен', 'EXPIRED': 'Срок отправки истёк'}.get(delivery.status, delivery.status) }}</p>
+    {% if delivery.error %}<p class="error">{{ delivery.error }}</p>{% endif %}
+    {% else %}
+    <p class="quiet">Письмо заявителю не ставилось в очередь.</p>
+    {% endif %}
+    {% endif %}
+
     {% if can(request,'requests') %}<div class="request-actions">
     {% if r.status in ['PENDING','ERROR'] and r.password_enc %}
     <form method="post" action="/requests/{{r.id}}/approve">
@@ -42,6 +53,15 @@
     <form method="post" action="/requests/{{r.id}}/invite">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
         <button>Повторить приглашение в Global</button>
+    </form>
+    {% endif %}
+    {% if delivery and delivery.status in ['ERROR', 'FAILED', 'UNCERTAIN'] and delivery.expires_at > now_timestamp %}
+    <form method="post" action="/requests/{{r.id}}/email">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        {% if delivery.status == 'UNCERTAIN' %}
+        <label><input type="checkbox" required>Проверил, что письмо не было доставлено</label>
+        {% endif %}
+        <button>Повторить отправку письма</button>
     </form>
     {% endif %}
     {% if r.status in ['CREATING','CREATED','ERROR','RECOVERING'] %}

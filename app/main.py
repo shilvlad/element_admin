@@ -13,10 +13,10 @@ from fastapi.responses import RedirectResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
-from sqlalchemy import select, desc, update, delete, func
+from sqlalchemy import String, cast, select, desc, update, delete, func
 from sqlalchemy.exc import IntegrityError
 from .config import settings
-from .db import SessionLocal, init_db, RegistrationRequest, RegistrationReservation, RegistrationOperation, ManagedUser, AuditLog, audit
+from .db import SessionLocal, init_db, RegistrationRequest, RegistrationReservation, RegistrationOperation, ManagedUser, AuditLog, Delivery, audit
 from .security import encrypt_secret, decrypt_secret, generate_password
 from .matrix import MatrixClient, MatrixError
 from .mail import send_moderation_notice, send_password_notice
@@ -202,26 +202,36 @@ def create_request(request: Request, background_tasks: BackgroundTasks, username
         rid = req.id
     return templates.TemplateResponse("result.html", {"request": request, "message": f"Заявка #{rid} создана и отправлена на модерацию. После одобрения войдите с выбранным паролем. Статус уточните у администратора."})
 
+APPROVAL_EMAIL_PREFIX = "approval-email:"
+INVITE_PENDING = "Учётная запись создана. Приглашение в Global ожидает отправки."
+INVITE_FAILED = "Учётная запись создана. Приглашение в Global не отправлено; можно повторить отдельно."
+
+
 @app.get("/requests")
 def requests_page(request: Request, status: Literal["pending", "problems", "all"] = "pending"):
     from .expiry import ttl_hours
 
     expire_requests()
-    query = select(RegistrationRequest)
+    query = select(RegistrationRequest, Delivery).outerjoin(
+        Delivery, Delivery.key == APPROVAL_EMAIL_PREFIX + cast(RegistrationRequest.id, String))
     if status == "pending":
         query = query.where(RegistrationRequest.status == "PENDING")
     elif status == "problems":
         query = query.where(RegistrationRequest.status.in_(("ERROR", "CREATING", "CREATED", "RECOVERING"))
-            | ((RegistrationRequest.status == "APPROVED") & RegistrationRequest.error_message.is_not(None)))
+            | ((RegistrationRequest.status == "APPROVED") & (RegistrationRequest.error_message.is_not(None)
+                | Delivery.status.in_(("ERROR", "FAILED", "UNCERTAIN", "EXPIRED")))))
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
-        rows = db.scalars(query.order_by(RegistrationRequest.created_at, RegistrationRequest.id)).all()
+        pairs = db.execute(query.order_by(RegistrationRequest.created_at, RegistrationRequest.id)).all()
+        rows = [row for row, _ in pairs]
+        deliveries = {row.id: delivery for row, delivery in pairs if delivery}
         ttl = timedelta(hours=ttl_hours(db))
     minutes = {
         row.id: max(0, int((row.created_at.replace(tzinfo=timezone.utc) + ttl - now).total_seconds() // 60))
         for row in rows if row.status == "PENDING"
     }
-    return templates.TemplateResponse("requests.html", dict(request=request, rows=rows, status=status, minutes=minutes))
+    return templates.TemplateResponse("requests.html", dict(request=request, rows=rows, status=status, minutes=minutes, deliveries=deliveries,
+        now_timestamp=int(now.timestamp())))
 
 @app.post("/requests/{rid}/approve")
 def approve(request: Request, rid: int, is_admin: bool = Form(False), confirmed: bool = Form(False)):
@@ -298,16 +308,29 @@ def approve(request: Request, rid: int, is_admin: bool = Form(False), confirmed:
         req.is_admin = is_admin
         req.decided_by = actor(request)
         req.decided_at = datetime.now(timezone.utc)
+        req.error_message = INVITE_PENDING
+        if email and (settings.smtp_from or settings.smtp_user):
+            from .outbox import enqueue
+            enqueue(db, f"{APPROVAL_EMAIL_PREFIX}{rid}", "approval", email, {"user_id": uid})
         audit(db, actor(request), "APPROVE_REGISTRATION", uid, client_ip(request), f"request={rid}")
         db.commit()
-        try:
-            m.invite_to_room(settings.global_room_id, uid, actor(request))
-        except Exception:
-            req.error_message = "Учётная запись создана. Приглашение в Global не отправлено; можно повторить отдельно."
-            audit(db, actor(request), "INVITE_ERROR", uid, client_ip(request))
-            db.commit()
-            return RedirectResponse(f"/requests?status=problems#request-{rid}", 303)
-    return RedirectResponse("/requests", 303)
+        return send_request_invite(request, db, req, m)
+
+
+def send_request_invite(request, db, req, matrix):
+    uid = f"@{req.username}:{settings.matrix_server_name}"
+    try:
+        matrix.invite_to_room(settings.global_room_id, uid, actor(request))
+    except Exception:
+        req.error_message = INVITE_FAILED
+        action = "INVITE_ERROR"
+    else:
+        req.error_message = None
+        action = "INVITE_USER"
+    audit(db, actor(request), action, uid, client_ip(request), f"request={req.id}")
+    db.commit()
+    suffix = "problems" if req.error_message else "all"
+    return RedirectResponse(f"/requests?status={suffix}#request-{req.id}", 303)
 
 
 @app.post("/requests/{rid}/invite")
@@ -315,18 +338,23 @@ def retry_invite(request: Request, rid: int):
     if not admin_required(request): return login_redirect()
     with SessionLocal() as db:
         req = db.get(RegistrationRequest, rid)
-        if not req or req.status != "APPROVED":
+        if not req or req.status != "APPROVED" or not req.error_message:
             return RedirectResponse("/requests", 303)
-        uid = f"@{req.username}:{settings.matrix_server_name}"
-        try:
-            MatrixClient().invite_to_room(settings.global_room_id, uid, actor(request))
-            req.error_message = None
-            audit(db, actor(request), "INVITE_USER", uid, client_ip(request))
-        except Exception:
-            req.error_message = "Учётная запись создана. Приглашение в Global не отправлено; можно повторить отдельно."
-            audit(db, actor(request), "INVITE_ERROR", uid, client_ip(request))
-        db.commit()
-    return RedirectResponse("/requests", 303)
+        return send_request_invite(request, db, req, MatrixClient())
+
+
+@app.post("/requests/{rid}/email")
+def retry_approval_email(request: Request, rid: int):
+    from .guards import consume_limit
+    from .outbox import requeue
+
+    if not admin_required(request): return login_redirect()
+    consume_limit("delivery-retry:" + actor(request), 10, 60)
+    with SessionLocal() as db:
+        delivery_id = db.scalar(select(Delivery.id).where(Delivery.key == f"{APPROVAL_EMAIL_PREFIX}{rid}"))
+        requeue(db, delivery_id, actor(request))
+    return RedirectResponse(f"/requests?status=all#request-{rid}", 303)
+
 
 @app.post("/requests/{rid}/reject")
 def reject(request: Request, rid: int, reason: str = Form("")):
