@@ -23,7 +23,7 @@ from .mail import send_moderation_notice, send_password_notice
 from .guards import csrf_token, protect_forms
 from .admin_views import router, fmt_time, user_url
 from .recovery import router as recovery_router
-from .notifications import router as settings_router, notify_registration
+from .notifications import router as settings_router, notify_registration, registration_pause_message
 from .updates import synapse_update_status
 from .expiry import router as expiry_router, expire_requests, expiry_loop, cutoff
 from argon2 import PasswordHasher
@@ -149,7 +149,9 @@ def dashboard(request: Request):
         checked_at=snapshot.get('checked_at'),synapse_update=snapshot.get('synapse_update',dict(version_error=True,release_error=True))))
 
 @app.get("/request")
-def request_page(request: Request): return templates.TemplateResponse("request.html", {"request": request})
+def request_page(request: Request):
+    return templates.TemplateResponse("request.html", {"request": request,
+        "pause_message": registration_pause_message()}, headers={"Cache-Control": "no-store"})
 
 @app.post("/request")
 def create_request(request: Request, background_tasks: BackgroundTasks, username: str = Form(...), displayname: str = Form(""),
@@ -157,6 +159,11 @@ def create_request(request: Request, background_tasks: BackgroundTasks, username
                    password_confirm: str = Form(...)):
     def invalid(message, code=400):
         return templates.TemplateResponse("request.html", {"request": request, "error": message}, status_code=code)
+
+    pause_message = registration_pause_message()
+    if pause_message:
+        return templates.TemplateResponse("request.html", {"request": request, "pause_message": pause_message},
+                                          status_code=503, headers={"Cache-Control": "no-store"})
 
     username = username.strip().lower().lstrip("@").split(":")[0]
     if not username or len(username) > 200 or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789._=-" for c in username):

@@ -3,6 +3,25 @@
 <h1>Настройки</h1>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if saved %}<p>Настройки сохранены.</p>{% endif %}
+<h2>Приём заявок</h2>
+<form method="post" action="/settings/registration-pause">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <label><input type="checkbox" name="paused" value="true"{% if pause.paused %} checked{% endif %}> Приостановить приём новых заявок</label>
+    <label>Сообщение на странице регистрации <textarea name="message" rows="3" maxlength="1000">{{ pause.message }}</textarea></label>
+    <button>Сохранить</button>
+</form>
+<h2>Диагностика Global</h2>
+<p>Комната: {{ global_room }}</p>
+<form method="post" action="/settings/global-check">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <button>Проверить Global</button>
+</form>
+{% if global_check %}
+{% if global_check.sender %}<p>Владелец токена: {{ global_check.sender }}</p>{% endif %}
+{% if 'joined' in global_check %}<p>Участие в Global: {{ 'Вступил' if global_check.joined else 'Не состоит в комнате' }}</p>{% endif %}
+{% if 'can_invite' in global_check %}<p>Права комнаты на приглашение: {{ 'Достаточно' if global_check.can_invite else 'Недостаточно' }}</p>{% endif %}
+{% if global_check.error %}<p role="alert">{{ global_check.error }}</p>{% endif %}
+{% endif %}
 <h2>Срок действия заявки</h2>
 <form method="post" action="/settings/registration">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">

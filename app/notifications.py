@@ -14,6 +14,22 @@ from .expiry import ttl_hours
 
 router = APIRouter()
 SETTING_KEY = "matrix_registration_notifications"
+REGISTRATION_PAUSE = "registration_pause"
+DEFAULT_PAUSE_MESSAGE = "Приём новых заявок временно приостановлен. Попробуйте позже."
+
+
+def pause_settings(db):
+    row = db.get(PanelSetting, REGISTRATION_PAUSE)
+    return json.loads(row.value) if row else {"paused": False, "message": ""}
+
+
+def registration_pause_message():
+    with SessionLocal() as db:
+        values = pause_settings(db)
+    if values["paused"]:
+        return values["message"] or DEFAULT_PAUSE_MESSAGE
+    return None
+
 
 
 def load_settings(db):
@@ -40,7 +56,7 @@ def normalize_recipients(value):
     return result
 
 
-def settings_page(request, values, error=None, status_code=200, sender=None):
+def settings_page(request, values, error=None, status_code=200, sender=None, global_check=None):
     from .main import templates
     if sender is None:
         try:
@@ -49,11 +65,13 @@ def settings_page(request, values, error=None, status_code=200, sender=None):
             sender = "Не удалось определить: проверьте Matrix-токен"
     with SessionLocal() as db:
         registration_hours = ttl_hours(db)
+        pause = pause_settings(db)
     return templates.TemplateResponse("settings.html", {
         "request": request, "enabled": values["enabled"],
         "recipients": "\n".join(values["recipients"]), "sender": sender,
         "error": error, "saved": request.query_params.get("saved") == "1",
-        "registration_hours": registration_hours, "email_enabled": email_notices_enabled(), "admin_email": settings.admin_email,
+        "registration_hours": registration_hours, "pause": pause, "global_check": global_check,
+        "global_room": settings.global_room_id, "email_enabled": email_notices_enabled(), "admin_email": settings.admin_email,
     }, status_code=status_code)
 
 
@@ -66,6 +84,61 @@ def get_settings(request: Request):
         values = load_settings(db)
     return settings_page(request, values)
 
+
+
+@router.post("/settings/registration-pause")
+def save_registration_pause(request: Request, paused: bool = Form(False),
+                            message: str = Form("", max_length=1000)):
+    from .main import actor, client_ip
+
+    with SessionLocal() as db:
+        db.merge(PanelSetting(key=REGISTRATION_PAUSE,
+                              value=json.dumps({"paused": paused, "message": message.strip()})))
+        audit(db, actor(request), "REGISTRATION_PAUSE_UPDATE", "registration", client_ip(request),
+              "paused" if paused else "open")
+        db.commit()
+    return RedirectResponse("/settings?saved=1", 303)
+
+
+def invite_permission(state, sender):
+    events = {event["type"]: event for event in state if event.get("state_key") == ""}
+    create = events["m.room.create"]
+    content = create["content"]
+    version = int(content.get("room_version", "1"))
+    creators = {create["sender"]}
+    if version >= 12:
+        creators.update(content.get("additional_creators", []))
+        if sender in creators:
+            return True
+    event = events.get("m.room.power_levels")
+    if event is None:
+        return True
+    levels = event["content"]
+    user_level = levels.get("users", {}).get(sender, levels.get("users_default", 0))
+    return int(user_level) >= int(levels.get("invite", 0))
+
+
+@router.post("/settings/global-check")
+def check_global(request: Request):
+    matrix = MatrixClient()
+    sender = "Не удалось определить"
+    check = {}
+    try:
+        sender = matrix.whoami()
+        check["sender"] = sender
+    except (MatrixError, ValueError, KeyError):
+        check["error"] = "Не удалось определить владельца токена Matrix."
+    else:
+        try:
+            check["joined"] = settings.global_room_id in matrix.joined_rooms()
+            if check["joined"]:
+                check["can_invite"] = invite_permission(matrix.room_state(settings.global_room_id), sender)
+        except (MatrixError, ValueError, KeyError, TypeError, AttributeError):
+            check["error"] = ("Не удалось прочитать права в комнате Global." if check.get("joined")
+                              else "Не удалось проверить участие в Global.")
+    with SessionLocal() as db:
+        values = load_settings(db)
+    return settings_page(request, values, sender=sender, global_check=check)
 
 def matrix_check_error(subject, exc):
     status = f"HTTP {exc.status_code}" if exc.status_code else "нет соединения с Matrix"
