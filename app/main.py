@@ -94,7 +94,7 @@ from .status_checks import router as status_router
 app.include_router(status_router)
 from .host_operations import router as host_router
 app.include_router(host_router)
-from .reports import router as reports_router
+from .reports import REPORT_ACTIONS, router as reports_router
 app.include_router(reports_router)
 
 templates.env.globals['can'] = can
@@ -140,7 +140,7 @@ def dashboard(request: Request):
             AuditLog.ts >= cutoff, AuditLog.action.like("%ERROR")))
         recent_query = select(AuditLog)
         if not can(request, "requests"):
-            recent_query = recent_query.where(AuditLog.action.notin_(("REPORT_REVIEW", "REPORT_CLOSED")))
+            recent_query = recent_query.where(AuditLog.action.notin_(REPORT_ACTIONS))
         recent = db.scalars(recent_query.order_by(desc(AuditLog.ts)).limit(10)).all()
     from .status_checks import load_snapshot
     snapshot=load_snapshot()
@@ -468,7 +468,7 @@ def audit_page(request: Request, target: str = Query("", max_length=255),
         raise HTTPException(400, "Начальная дата позже конечной")
     query = select(AuditLog)
     if not can(request, "requests"):
-        query = query.where(AuditLog.action.notin_(("REPORT_REVIEW", "REPORT_CLOSED")))
+        query = query.where(AuditLog.action.notin_(REPORT_ACTIONS))
     for column, value in ((AuditLog.target, target), (AuditLog.actor, executor), (AuditLog.action, action)):
         if value.strip():
             query = query.where(column.icontains(value.strip(), autoescape=True))
