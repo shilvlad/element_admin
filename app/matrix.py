@@ -107,10 +107,15 @@ class MatrixClient:
         if r.status_code >= 400:
             raise MatrixError(f"Matrix invite HTTP {r.status_code}",r.status_code)
 
+    def joined_rooms(self):
+        return self._request("GET", "/_matrix/client/v3/joined_rooms").json()["joined_rooms"]
+
+    def room_state(self, room_id):
+        return self._request("GET", f"/_matrix/client/v3/rooms/{quote(room_id, safe='')}/state").json()
+
     def room_membership(self, room_id):
         path = f"/_matrix/client/v3/rooms/{quote(room_id, safe='')}/members"
-        joined = self._request("GET", "/_matrix/client/v3/joined_rooms").json()
-        if room_id not in joined.get("joined_rooms", []):
+        if room_id not in self.joined_rooms():
             raise MatrixError("Токен панели не состоит в комнате")
         data = self._request("GET", path).json()
         events = data.get("chunk")

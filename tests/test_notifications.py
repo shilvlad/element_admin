@@ -214,3 +214,27 @@ def test_profile_request_encoding(monkeypatch):
     monkeypatch.setattr('httpx.request', request)
     assert MatrixClient().get_profile('@ilya:server') == {}
     assert request.call_args.args[1].endswith('/_matrix/client/v3/profile/%40ilya%3Aserver')
+
+
+def test_global_check_reports_membership_and_room_permissions(client, monkeypatch, matrix):
+    from test_registration import login
+
+    login(client, monkeypatch)
+    sender = "@admin:example.invalid"
+    matrix.whoami.return_value = sender
+    matrix.joined_rooms.return_value = [settings.global_room_id]
+    create = {"type": "m.room.create", "state_key": "", "sender": "@creator:example.invalid",
+              "content": {"room_version": "12", "additional_creators": []}}
+    levels = {"type": "m.room.power_levels", "state_key": "", "content": {"invite": 50}}
+    matrix.room_state.return_value = [create, levels]
+    page = client.post("/settings/global-check")
+    assert "Владелец токена: " + sender in page.text
+    assert "Участие в Global: Вступил" in page.text
+    assert "Права комнаты на приглашение: Недостаточно" in page.text
+    create["content"]["additional_creators"] = [sender]
+    assert "Права комнаты на приглашение: Достаточно" in client.post("/settings/global-check").text
+    matrix.joined_rooms.return_value = []
+    matrix.room_state.reset_mock()
+    assert "Не состоит в комнате" in client.post("/settings/global-check").text
+    matrix.room_state.assert_not_called()
+    matrix.invite_to_room.assert_not_called()

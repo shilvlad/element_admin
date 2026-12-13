@@ -8,6 +8,9 @@
 <p class="error">{{ error }}</p>
 {% endif %}
 
+{% if pause_message %}
+<p role="status">{{ pause_message }}</p>
+{% else %}
 <form method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
     <label>
@@ -36,6 +39,7 @@
     <p>После одобрения войдите с выбранным паролем. Статус заявки уточните у администратора.</p>
     <button>Создать заявку</button>
 </form>
+{% endif %}
 
 <section class="card" style="margin-top:24px;max-width:850px" aria-labelledby="element-x-guide">
   <h2 id="element-x-guide">Как подключить Element X на Android и iPhone</h2>

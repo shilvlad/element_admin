@@ -270,3 +270,22 @@ def test_approval_email_can_retry_independently(client, matrix, monkeypatch):
     assert send.call_count == 2
     matrix.create_user.assert_called_once()
     matrix.invite_to_room.assert_called_once()
+
+
+def test_registration_pause_blocks_new_requests_only(client, matrix, monkeypatch):
+    assert submit(client).status_code == 200
+    rid = latest().id
+    login(client, monkeypatch)
+    assert client.post("/settings/registration-pause", data={
+        "paused": "true", "message": "<Технические работы>"}).status_code == 200
+    page = client.get("/request")
+    assert "&lt;Технические работы&gt;" in page.text
+    assert 'name="password"' not in page.text
+    matrix.user_exists.reset_mock()
+    assert submit(client, username="next").status_code == 503
+    matrix.user_exists.assert_not_called()
+    assert latest().id == rid
+    assert client.post(f"/requests/{rid}/approve").status_code == 200
+    assert latest().status == "APPROVED"
+    assert client.post("/settings/registration-pause", data={}).status_code == 200
+    assert submit(client, username="next").status_code == 200
