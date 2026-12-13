@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>Жалобы</h1>
+<nav aria-label="Статус жалобы">
+{% for value, label in [('all','Все'),('new','Новые'),('reviewed','Рассмотренные')] %}
+<a href="/reports?status={{ value }}"{% if status == value %} aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+</nav>
+{% for row, action in items %}
+<article>
+<a href="/reports/{{ row.id }}">Жалоба №{{ row.id }}</a> · {{ fmt_time(row.received_ts) }}
+<p>{{ row.name or row.canonical_alias or row.room_id }} · {{ {'REPORT_REVIEW':'В разборе','REPORT_CLOSED':'Закрыта'}.get(action,'Новая') }}</p>
+</article>
+{% else %}<p>На этой странице нет жалоб с выбранным статусом.</p>{% endfor %}
+{% if offset > 0 %}<a href="/reports?status={{ status }}&amp;offset={{ [offset - 50, 0]|max }}">Назад</a>{% endif %}
+{% if next_token is not none %}<a href="{{ request.url.include_query_params(offset=next_token) }}">Далее</a>{% endif %}
+{% endblock %}
