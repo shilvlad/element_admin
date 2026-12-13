@@ -238,3 +238,33 @@ def test_global_check_reports_membership_and_room_permissions(client, monkeypatc
     assert "Не состоит в комнате" in client.post("/settings/global-check").text
     matrix.room_state.assert_not_called()
     matrix.invite_to_room.assert_not_called()
+
+
+def test_smtp_diagnostics_validates_and_hides_server_errors(client, monkeypatch, matrix):
+    import smtplib
+
+    login(client, monkeypatch)
+    smtp = Mock()
+    monkeypatch.setattr("app.mail.smtplib.SMTP", smtp)
+    monkeypatch.setattr(settings, "smtp_from", "sender@example.com")
+    monkeypatch.setattr(settings, "smtp_user", "smtp-login")
+    monkeypatch.setattr(settings, "smtp_starttls", True)
+    connection = smtp.return_value
+    connection.send_message.return_value = {}
+    path = "/settings/email/test"
+    assert client.post(path, data={"address": "invalid"}).status_code == 400
+    smtp.assert_not_called()
+    page = client.post(path, data={"address": "user@example.com"})
+    assert "SMTP принял письмо" in page.text
+    message = connection.send_message.call_args.args[0]
+    assert message["To"] == "user@example.com"
+    assert message["From"] == "sender@example.com"
+    connection.login.side_effect = smtplib.SMTPAuthenticationError(535, b"private-server-detail")
+    connection.send_message.reset_mock()
+    page = client.post(path, data={"address": "user@example.com"})
+    assert "Не удалось пройти авторизацию SMTP" in page.text
+    assert "private-server-detail" not in page.text
+    connection.send_message.assert_not_called()
+    with SessionLocal() as db:
+        events = db.query(AuditLog).filter_by(action="SMTP_TEST").order_by(AuditLog.id).all()
+        assert [event.details for event in events] == ["accepted", "authentication"]

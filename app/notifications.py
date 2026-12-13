@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 
+from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.exc import IntegrityError
@@ -56,7 +57,7 @@ def normalize_recipients(value):
     return result
 
 
-def settings_page(request, values, error=None, status_code=200, sender=None, global_check=None):
+def settings_page(request, values, error=None, status_code=200, sender=None, global_check=None, smtp_test=None):
     from .main import templates
     if sender is None:
         try:
@@ -71,7 +72,7 @@ def settings_page(request, values, error=None, status_code=200, sender=None, glo
         "recipients": "\n".join(values["recipients"]), "sender": sender,
         "error": error, "saved": request.query_params.get("saved") == "1",
         "registration_hours": registration_hours, "pause": pause, "global_check": global_check,
-        "global_room": settings.global_room_id, "email_enabled": email_notices_enabled(), "admin_email": settings.admin_email,
+        "global_room": settings.global_room_id, "smtp_test": smtp_test, "email_enabled": email_notices_enabled(), "admin_email": settings.admin_email,
     }, status_code=status_code)
 
 
@@ -253,6 +254,39 @@ def notify_registration(rid):
             record_delivery(rid, "-", failed=True)
         except Exception:
             pass
+
+
+SMTP_TEST_ERRORS = {
+    "configuration": "Не настроен адрес отправителя. Проверьте SMTP_FROM или SMTP_USER.",
+    "connection": "Не удалось подключиться к SMTP. Проверьте адрес и порт.",
+    "starttls": "Не удалось установить STARTTLS.",
+    "authentication": "Не удалось пройти авторизацию SMTP.",
+    "recipient": "SMTP отклонил адрес получателя.",
+    "submission": "SMTP не принял письмо.",
+    "uncertain": "Подтверждение приёма не получено. Проверьте ящик перед повторной отправкой.",
+}
+
+
+@router.post("/settings/email/test")
+def test_smtp(request: Request, address: str = Form(..., max_length=254)):
+    from .guards import consume_limit
+    from .mail import send_test_notice
+    from .main import actor, client_ip
+
+    with SessionLocal() as db:
+        values = load_settings(db)
+    try:
+        recipient = validate_email(address.strip(), check_deliverability=False).normalized
+    except EmailNotValidError:
+        return settings_page(request, values, status_code=400,
+                             smtp_test={"error": "Укажите корректный адрес получателя."})
+    consume_limit("smtp-test:" + actor(request), 3, 60)
+    stage = send_test_notice(recipient)
+    with SessionLocal() as db:
+        audit(db, actor(request), "SMTP_TEST", "smtp", client_ip(request), stage or "accepted")
+        db.commit()
+    return settings_page(request, values, smtp_test={"address": recipient,
+                         "error": SMTP_TEST_ERRORS.get(stage)})
 
 
 @router.post("/settings/email")

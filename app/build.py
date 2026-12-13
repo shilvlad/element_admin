@@ -1,8 +1,8 @@
 import os
 
-VERSION = "02.22"
+VERSION = "02.23"
 CHANGES = [
-    "Пауза регистрации и диагностика Global.",
+    "Проверка SMTP из настроек.",
 ]
 
 
