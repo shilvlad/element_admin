@@ -328,3 +328,31 @@ def test_report_review_and_close(admin, matrix, monkeypatch):
     assert admin.post('/reports/42', data={'decision': 'close', 'comment': 'Повтор'}).status_code == 409
     with SessionLocal() as db:
         assert db.query(AuditLog).filter_by(target='report:42').count() == 2
+
+
+def test_report_assignment_and_handoff(admin, matrix, monkeypatch):
+    from app.db import PanelAdmin
+
+    monkeypatch.setattr("app.reports.MatrixClient", lambda: matrix)
+    row = {'id': 42, 'room_id': ROOM, 'received_ts': 1000}
+    matrix.event_reports.return_value = {'event_reports': [row]}
+    matrix.event_report.return_value = row
+    with SessionLocal() as db:
+        db.add(PanelAdmin(username='moderator', role='moderator', password_hash='unused'))
+        db.commit()
+    assert 'Жалоба №42' in admin.get('/reports?owner=unassigned').text
+    path = '/reports/42/assign'
+    claim = {'assignee': settings.admin_username, 'assignment_id': 0}
+    assert admin.post(path, data=claim, follow_redirects=False).status_code == 303
+    assert admin.post(path, data=claim).status_code == 409
+    assert 'Жалоба №42' in admin.get('/reports?owner=mine').text
+    assert 'Жалоба №42' not in admin.get('/reports?owner=unassigned').text
+    with SessionLocal() as db:
+        assignment = db.query(AuditLog).filter_by(action='REPORT_ASSIGNED').one()
+        assert assignment.actor == settings.admin_username
+        revision = assignment.id
+    assert admin.post(path, data={'assignee': 'invalid', 'assignment_id': revision}).status_code == 400
+    page = admin.post(path, data={'assignee': 'moderator', 'assignment_id': revision})
+    assert 'Ответственный: moderator' in page.text
+    assert 'Назначен ответственный' in page.text
+    assert 'Жалоба №42' not in admin.get('/reports?owner=mine').text

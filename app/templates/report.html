@@ -5,16 +5,37 @@
 <p>Комната: {% if report.room_id %}<a href="{{ room_url(report.room_id) }}">{{ report.name or report.room_id }}</a>{% else %}Неизвестно{% endif %}</p>
 <p>Причина: {{ report.reason or 'Не указана' }}</p>
 {% if event_link %}<p><a href="{{ event_link }}" rel="noreferrer">Открыть событие в Matrix</a></p>{% endif %}
-<h2>Решения</h2>
-{% for item in decisions %}
-<article>{{ 'Закрыта' if item.action == 'REPORT_CLOSED' else 'Принята к разбору' }} · {{ item.actor }} · {{ item.ts }}
+<p>Ответственный: {{ assignee or 'Не назначен' }}{% if assignee and not assignee_active %} (доступ отозван){% endif %}</p>
+{% if editable %}
+{% if assignee != request.session.username %}
+<form method="post" action="/reports/{{ report_id }}/assign">
+<input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+<input type="hidden" name="assignment_id" value="{{ assignment_id }}">
+<button name="assignee" value="{{ request.session.username }}">Взять себе</button>
+</form>
+{% endif %}
+{% if moderators | reject('equalto', assignee) | list %}
+<form method="post" action="/reports/{{ report_id }}/assign">
+<input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+<input type="hidden" name="assignment_id" value="{{ assignment_id }}">
+<label>Модератор <select name="assignee" required>
+    <option value="">Выберите модератора</option>
+    {% for name in moderators if name != assignee %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+</select></label>
+<button>Передать модератору</button>
+</form>
+{% endif %}
+{% endif %}
+<h2>История</h2>
+{% for item in entries %}
+<article>{{ {'REPORT_CLOSED': 'Закрыта', 'REPORT_REVIEW': 'Принята к разбору', 'REPORT_ASSIGNED': 'Назначен ответственный'}.get(item.action) }} · {{ item.actor }} · {{ item.ts }}
 <p>{{ item.details }}</p></article>
-{% else %}<p>Решений пока нет.</p>{% endfor %}
-{% if not decisions or decisions[0].action != 'REPORT_CLOSED' %}
+{% else %}<p>Действий пока нет.</p>{% endfor %}
+{% if editable %}
 <form method="post">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
 <label>Комментарий <textarea name="comment" required maxlength="1000"></textarea></label>
-{% if not decisions %}<button name="decision" value="review">Принять к разбору</button>{% endif %}
+{% if not decision %}<button name="decision" value="review">Принять к разбору</button>{% endif %}
 <button name="decision" value="close">Закрыть</button>
 </form>
 {% endif %}
