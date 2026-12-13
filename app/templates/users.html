@@ -3,6 +3,8 @@
 {% block content %}
 <h1>Пользователи</h1>
 
+{% set global_filter = global_filter | default('off') %}
+{% if membership_error %}<p class="error">{{ membership_error }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <form method="get" class="search">
     <input
@@ -15,6 +17,11 @@
         <option value="deactivated" {% if status == 'deactivated' %}selected{% endif %}>Деактивированные</option>
         <option value="all" {% if status == 'all' %}selected{% endif %}>Все</option>
     </select>
+    <select name="global_filter" aria-label="Участие в Global">
+        {% for value, label in [('off', 'Global: без сверки'), ('all', 'Global: все статусы'), ('joined', 'Вступили'), ('invited', 'Приглашены'), ('missing', 'Без приглашения')] %}
+        <option value="{{ value }}"{% if global_filter == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
     <button type="submit">Найти</button>
 </form>
 
@@ -24,6 +31,7 @@
 {% for u in users %}
 <div class="user-row">
 
+    {% set global_state = membership.get(u.name) if global_filter != 'off' else none %}
     <div class="user-info">
         <div class="user-name"><a href="{{ user_url(u.name) }}">{{ u.name }}</a></div>
 
@@ -34,6 +42,9 @@
                 • <span>Администратор</span>
             {% endif %}
 
+            {% if global_state %}
+                • <span>Global · {{ {'joined': 'Вступил', 'invited': 'Приглашён', 'missing': 'Без приглашения', 'banned': 'Заблокирован', 'knocked': 'Запросил вступление'}.get(global_state, 'Неизвестно') }}</span>
+            {% endif %}
             {% if u.deactivated %}
                 • <span class="badge rejected">Отключен</span>
             {% else %}
@@ -44,10 +55,13 @@
 
     {% if can(request,'users') %}<div class="user-actions"><details><summary aria-label="Действия с пользователем {{ u.name }}">Действия ···</summary><div class="action-menu">
         {% if not u.deactivated %}
+        {% if global_filter == 'off' or global_state == 'missing' %}
         <form method="post" action="/users/{{ u.name | urlencode }}/invite-global">
+{% if global_filter != 'off' %}<input type="hidden" name="reconcile" value="true">{% endif %}
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
 <button type="submit">Пригласить в Global</button>
 </form>
+        {% endif %}
         <form method="post" action="/users/{{ u.name }}/password">
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
             <button type="submit">Сбросить пароль по ссылке</button>
