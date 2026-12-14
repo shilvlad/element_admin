@@ -356,3 +356,21 @@ def test_report_assignment_and_handoff(admin, matrix, monkeypatch):
     assert 'Ответственный: moderator' in page.text
     assert 'Назначен ответственный' in page.text
     assert 'Жалоба №42' not in admin.get('/reports?owner=mine').text
+
+
+def test_federation_checks_delegation_and_does_not_follow_other_hosts(monkeypatch):
+    from app.federation import federation_checks
+
+    monkeypatch.setattr(settings, "matrix_server_name", "matrix.example.com")
+    monkeypatch.setattr(settings, "matrix_homeserver", "https://chat.example.com")
+    request = Mock(side_effect=[
+        (200, {"m.server": "chat.example.com:443"}),
+        (200, {"server": {"name": "Synapse", "version": "1.164.2"}}),
+    ])
+    monkeypatch.setattr("app.federation.https_json", request)
+    assert federation_checks()[-1] == ("Federation API", "TLS OK · Synapse 1.164.2")
+    request.assert_called_with("chat.example.com", 443, "/_matrix/federation/v1/version")
+    request.reset_mock(side_effect=True)
+    request.return_value = (200, {"m.server": "other.example.com:443"})
+    assert "запрос не выполнялся" in federation_checks()[-1][1]
+    request.assert_called_once_with("matrix.example.com", 443, "/.well-known/matrix/server")

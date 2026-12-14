@@ -22,4 +22,12 @@
 {% else %}<p role="status">Метрики сервера ещё не подключены или данные устарели. Настройте сборщик по инструкции docs/host-metrics.md. После подключения обновите страницу.</p>{% endif %}
 <h2>Проверки сервисов</h2>
 {% for name,ok,detail in checks %}<article class="check {{ 'ok' if ok else 'bad' }}"><b>{{'OK' if ok else 'ERROR'}}</b> — {{name}} — {{detail}}</article>{% endfor %}
+{% if can(request, 'admin') %}
+<h2>Федерация Matrix</h2>
+<p>Проверка HTTPS с сервера панели. Для имён без порта проверяется прямое подключение на 8448.</p>
+<a href="/diagnostics?federation=true">Проверить федерацию</a>
+{% if federation %}
+<dl>{% for stage, detail in federation %}<dt>{{ stage }}</dt><dd>{{ detail }}</dd>{% endfor %}</dl>
+{% endif %}
+{% endif %}
 {% endblock %}
