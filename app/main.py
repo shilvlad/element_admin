@@ -81,6 +81,8 @@ templates.env.globals.update(fmt_time=fmt_time, user_url=user_url)
 app.include_router(router)
 app.include_router(recovery_router)
 app.include_router(settings_router)
+from .telegram_bridge import router as telegram_router
+app.include_router(telegram_router)
 app.include_router(expiry_router)
 from .access import router as access_router, allowed, can
 from .backups import router as backup_router
