@@ -92,18 +92,56 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          echo "::group::SSH host discovery"
+          if ! ssh-keyscan -T 10 -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts; then
+            echo "::error::Could not collect SSH host keys for production"
+            exit 1
+          fi
+          echo "::endgroup::"
+          echo "Connecting to production over SSH"
 
-          ssh -i ~/.ssh/deploy_key \
+          ssh -o BatchMode=yes -o ConnectTimeout=15 -i ~/.ssh/deploy_key \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            'cd /opt/element_admin && \
-             git fetch origin master && \
-             git reset --hard origin/master && \
-             python3 scripts/predeploy_backup.py && \
-             if sudo -n true 2>/dev/null; then sudo -n python3 scripts/install_metrics.py; else echo "Collector installation requires root; normal deploy continues"; fi && \
-             docker compose config --quiet && \
-             docker compose build --build-arg BUILD_COMMIT="$(git rev-parse HEAD)" --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" && \
-             docker compose up -d --wait && \
-             curl -fsS http://127.0.0.1:8080/health && \
-             docker compose ps && \
-             docker compose exec -T synapse-user-manager python -c "from pathlib import Path; from app.host_metrics import load_metrics; from app.config import settings; m = load_metrics(settings.host_metrics_file); assert not Path(settings.host_metrics_file).exists() or (m and not m[\"messages\"][\"error\"]); print(\"Host metrics: OK\" if m else \"Host collector requires root installation\")"'
+            "bash -se -- $GITHUB_SHA" <<'REMOTE'
+          expected_commit=$1
+          cd /opt/element_admin
+          echo "Syncing production checkout"
+          git fetch origin master
+          if [ "$(git rev-parse origin/master)" != "$expected_commit" ]; then
+            echo "master no longer points to the tested commit" >&2
+            exit 1
+          fi
+          git reset --hard "$expected_commit"
+          echo "Preparing backup and host metrics"
+          python3 scripts/predeploy_backup.py
+          if sudo -n true 2>/dev/null; then
+            sudo -n python3 scripts/install_metrics.py
+          else
+            echo "Collector installation requires root"
+          fi
+          echo "Building and starting the application"
+          docker compose config --quiet
+          docker compose build --build-arg BUILD_COMMIT="$expected_commit" --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker compose up -d --wait
+          echo "Checking container health and build metadata"
+          curl -fsS --max-time 15 http://127.0.0.1:8080/health
+          docker compose ps
+          docker compose exec -T -e EXPECTED_COMMIT="$expected_commit" synapse-user-manager python -c 'import os; from app.build import build_info; assert build_info()["commit"] == os.environ["EXPECTED_COMMIT"], "Unexpected build commit"'
+          docker compose exec -T synapse-user-manager python -c 'from pathlib import Path; from app.host_metrics import load_metrics; from app.config import settings; m = load_metrics(settings.host_metrics_file); assert not Path(settings.host_metrics_file).exists() or (m and not m["messages"]["error"]); print("Host metrics: OK" if m else "Host collector requires root installation")'
+          REMOTE
+
+      - name: Verify public HTTPS
+        env:
+          PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL || 'https://element-admin.iteko.su' }}
+        run: |
+          case "$PUBLIC_BASE_URL" in https://*) ;; *) echo "::error::PUBLIC_BASE_URL must use HTTPS"; exit 1 ;; esac
+          public_url=${PUBLIC_BASE_URL%/}
+          echo "Checking public /health"
+          curl --fail --silent --show-error --proto '=https' --retry 2 --max-time 15 "$public_url/health" |
+            python3 -c 'import json, sys; data = json.load(sys.stdin); assert data.get("status") == "ok" and data.get("service") == "synapse-user-manager"'
+          echo "Checking public /request"
+          request_page=$(curl --fail --silent --show-error --proto '=https' --retry 2 --max-time 15 "$public_url/request")
+          if [[ "$request_page" != *"Заявка на Matrix-пользователя"* ]]; then
+            echo "::error::Unexpected response from public /request"
+            exit 1
+          fi \

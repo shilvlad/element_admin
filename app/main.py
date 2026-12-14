@@ -492,7 +492,7 @@ def audit_page(request: Request, target: str = Query("", max_length=255),
 def health(): return {"status":"ok","service":"synapse-user-manager"}
 
 @app.get("/diagnostics")
-def diagnostics(request: Request):
+def diagnostics(request: Request, federation: bool = False):
     if not admin_required(request): return login_redirect()
     if not settings.enable_diagnostics: return HTMLResponse("disabled", status_code=404)
     checks=[]
@@ -512,7 +512,12 @@ def diagnostics(request: Request):
         checks.append(("Database", True, "OK"))
     except Exception as e:
         checks.append(("Database", False, safe_error(e)))
-    return templates.TemplateResponse("diagnostics.html", {"request": request, "checks": checks, "metrics": load_metrics(settings.host_metrics_file)})
+    from .federation import federation_checks
+
+    return templates.TemplateResponse("diagnostics.html", {
+        "request": request, "checks": checks, "metrics": load_metrics(settings.host_metrics_file),
+        "federation": federation_checks() if federation and can(request, "admin") else None,
+    })
 
 
 @app.get("/about")
