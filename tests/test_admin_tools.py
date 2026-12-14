@@ -374,3 +374,22 @@ def test_federation_checks_delegation_and_does_not_follow_other_hosts(monkeypatc
     request.return_value = (200, {"m.server": "other.example.com:443"})
     assert "запрос не выполнялся" in federation_checks()[-1][1]
     request.assert_called_once_with("matrix.example.com", 443, "/.well-known/matrix/server")
+
+
+def test_telegram_pilot_stores_parameters_and_checks_bridge_state(admin, matrix, monkeypatch):
+    monkeypatch.setattr("app.telegram_bridge.MatrixClient", lambda: matrix)
+    matrix.get_room.return_value = {"room_id": ROOM}
+    bot = f"@telegrambot:{settings.matrix_server_name}"
+    data = {"room_id": ROOM, "group_id": "channel:123", "bot_username": "telegrambot"}
+    assert admin.post("/settings/telegram", data={**data, "room_id": settings.global_room_id}).status_code == 400
+    assert admin.post("/settings/telegram", data={**data, "group_id": "user:123"}).status_code == 400
+    page = admin.post("/settings/telegram", data=data)
+    assert "!tg bridge channel:123" in page.text
+    matrix.room_state.assert_not_called()
+    event = {"type": "m.bridge", "sender": "@other:example.invalid",
+             "content": {"channel": {"id": "channel:123"}}}
+    matrix.room_state.return_value = [event]
+    assert "пока не видна" in admin.get("/settings/telegram?check=true").text
+    event["sender"] = bot
+    assert "Привязка видна в Matrix" in admin.get("/settings/telegram?check=true").text
+    matrix.invite_to_room.assert_not_called()

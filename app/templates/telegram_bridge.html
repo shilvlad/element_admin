@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>Интеграции · Telegram</h1>
+<p>Пилот для одной Matrix-комнаты и одной Telegram-супергруппы.</p>
+<ol>
+    <li>Установите mautrix-telegram на хосте и зарегистрируйте его в Synapse. <a href="https://github.com/shilvlad/element_admin/blob/master/docs/telegram-bridge.md">Инструкция установки</a>.</li>
+    <li>В приватном чате с ботом моста войдите под отдельным Telegram-ботом. Добавьте Telegram-бота в тестовую супергруппу и отправьте там сообщение.</li>
+    <li>Укажите тестовую комнату и ID группы. ID комнаты можно посмотреть в разделе <a href="/rooms">«Комнаты»</a>.</li>
+</ol>
+<form method="post" action="/settings/telegram">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <label>ID комнаты Matrix <input name="room_id" maxlength="255" value="{{ pilot.room_id if pilot else '' }}" required></label>
+    <label>ID супергруппы Telegram <input name="group_id" maxlength="32" placeholder="channel:123456" value="{{ pilot.group_id if pilot else '' }}" required></label>
+    <label>Локальный логин бота Matrix <input name="bot_username" maxlength="64" value="{{ pilot.bot_username if pilot else 'telegrambot' }}" required></label>
+    <button>Сохранить параметры пилота</button>
+</form>
+{% if pilot %}
+<h2>Привязка комнаты</h2>
+<p>Пригласите <code>{{ pilot.bot_id }}</code> в <code>{{ pilot.room_id }}</code>. В этой комнате отправьте команды от аккаунта, под которым настроен relay.</p>
+<ol>
+    <li><code>!tg bridge {{ pilot.group_id }}</code>. Выполните подтверждение, которое запросит бот.</li>
+    <li><code>!tg set-relay</code>.</li>
+</ol>
+<p><a href="/settings/telegram?check=true">Проверить привязку в Matrix</a></p>
+{% if status %}<p role="status">{{ status }}</p>{% endif %}
+{% endif %}
+{% endblock %}
